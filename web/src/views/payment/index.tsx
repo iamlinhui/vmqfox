@@ -86,7 +86,11 @@ export const PaymentView: React.FC<PaymentViewProps> = ({ publicToken }) => {
               <div className="mt-4 text-[40px] font-bold leading-none tracking-[-0.04em] text-[var(--slate-900)]" data-numeric="true">
                 <span className="mr-1 text-xl font-semibold text-primary">¥</span>{order.reallyPrice}
               </div>
-              {order.price !== order.reallyPrice && (
+              {order.isAuto === 1 ? (
+                <div className="mt-4 rounded-lg border border-amber-500/20 bg-amber-500/[0.07] px-3 py-2.5 text-xs leading-5 text-amber-700">
+                  扫码后如需手动输入金额，务必精确输入上方应付金额 <strong>{order.reallyPrice}</strong> 元；多付或少付均无法自动到账核销。
+                </div>
+              ) : order.price !== order.reallyPrice && (
                 <div className="mt-4 rounded-lg border border-amber-500/20 bg-amber-500/[0.07] px-3 py-2.5 text-xs leading-5 text-amber-700">
                   为准确匹配到账，请务必支付实付金额 <strong>{order.reallyPrice}</strong> 元。
                 </div>

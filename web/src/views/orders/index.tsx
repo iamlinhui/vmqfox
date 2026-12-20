@@ -17,6 +17,45 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+function getPriceAdjustment(price: string, reallyPrice: string) {
+  const cents = Math.round(Number(reallyPrice) * 100) - Math.round(Number(price) * 100)
+  if (!Number.isFinite(cents) || cents === 0) return null
+  return {
+    text: `${cents > 0 ? '+' : '-'}${(Math.abs(cents) / 100).toFixed(2)}`,
+    direction: cents > 0 ? '递增' : '递减',
+  }
+}
+
+const OrderAmount: React.FC<{ price: string; reallyPrice: string }> = ({ price, reallyPrice }) => {
+  const adjustment = getPriceAdjustment(price, reallyPrice)
+  return (
+    <div className="flex flex-col gap-1" data-numeric="true">
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-semibold text-primary">实付 ¥ {reallyPrice}</span>
+        {adjustment && (
+          <span className="rounded-md bg-amber-500/10 px-1.5 py-0.5 text-xs font-medium text-amber-700">
+            {adjustment.text}
+          </span>
+        )}
+      </div>
+      <span className="text-xs text-muted-foreground">
+        {adjustment ? `标价 ¥ ${price} · ${adjustment.direction}区分` : '与订单标价一致'}
+      </span>
+    </div>
+  )
+}
+
+const MobilePriceAdjustment: React.FC<{ price: string; reallyPrice: string }> = ({ price, reallyPrice }) => {
+  const adjustment = getPriceAdjustment(price, reallyPrice)
+  if (!adjustment) return null
+  return (
+    <div className="m-card-row">
+      <span>金额调整</span>
+      <span className="text-amber-700" data-numeric="true">{adjustment.direction} {adjustment.text} 元</span>
+    </div>
+  )
+}
+
 export const OrdersView: React.FC = () => {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
@@ -137,7 +176,7 @@ export const OrdersView: React.FC = () => {
                   <TableRow>
                     <TableHead>商户单号 / 系统单号</TableHead>
                     <TableHead>支付渠道</TableHead>
-                    <TableHead>标价 / 实付</TableHead>
+                    <TableHead>实付金额 / 调整</TableHead>
                     <TableHead>状态</TableHead>
                     <TableHead>创建时间</TableHead>
                     <TableHead className="text-right">操作</TableHead>
@@ -161,12 +200,7 @@ export const OrdersView: React.FC = () => {
                           {row.type === 1 ? '微信支付' : '支付宝'}
                         </span>
                       </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col gap-0.5" data-numeric="true">
-                          <span className="text-sm font-semibold text-primary">¥ {row.really_price}</span>
-                          <span className="text-[13px] text-muted-foreground line-through">¥ {row.price}</span>
-                        </div>
-                      </TableCell>
+                      <TableCell><OrderAmount price={row.price} reallyPrice={row.really_price} /></TableCell>
                       <TableCell><StatusBadge state={row.state} stateText={row.state_text} /></TableCell>
                       <TableCell className="whitespace-nowrap font-mono text-sm text-foreground">{row.create_time}</TableCell>
                       <TableCell className="text-right">
@@ -211,6 +245,7 @@ export const OrdersView: React.FC = () => {
                       <div className="m-card-row"><span>支付渠道</span><span>{row.type === 1 ? '微信支付' : '支付宝'}</span></div>
                       <div className="m-card-row"><span>实付金额</span><span className="text-primary" data-numeric="true">¥ {row.really_price}</span></div>
                       <div className="m-card-row"><span>订单标价</span><span data-numeric="true">¥ {row.price}</span></div>
+                      <MobilePriceAdjustment price={row.price} reallyPrice={row.really_price} />
                       <div className="m-card-row"><span>创建时间</span><span className="font-mono">{row.create_time}</span></div>
                     </div>
                     <div className="m-card-actions">

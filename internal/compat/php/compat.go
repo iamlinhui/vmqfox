@@ -18,7 +18,7 @@ const (
 type Envelope struct {
 	Code int    `json:"code"`
 	Msg  string `json:"msg"`
-	Data any    `json:"data"`
+	Data any    `json:"data,omitempty"`
 }
 
 func NewEnvelope(code int, msg string, data any) Envelope {
