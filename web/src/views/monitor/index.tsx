@@ -152,7 +152,7 @@ export const MonitorView: React.FC = () => {
                 <div className="mt-1 text-[13px] text-muted-foreground">支持微信与支付宝官方通知监听</div>
               </div>
               <Button asChild className="shrink-0">
-                <a href="https://github.com/hulisang/vmqApk/releases" target="_blank" rel="noopener noreferrer">
+                <a href="https://github.com/iamlinhui/vmqfox/releases/download/apk/app-release.apk" target="_blank" rel="noopener noreferrer">
                   <Download className="size-4" />下载最新版 APK
                 </a>
               </Button>
