@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { CopyButton } from '@/components/common/copy-button'
 import { QRCodeView } from '@/components/common/qr-code-view'
 import { decodeQRFromFile } from '@/lib/decode-qr'
-import { Settings, Key, Shield, RefreshCw, Save, QrCode, Upload } from 'lucide-react'
+import { Settings, Key, Shield, RefreshCw, Save, QrCode, Upload, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface FallbackQrFieldProps {
@@ -18,14 +18,11 @@ interface FallbackQrFieldProps {
   onChange: (value: string) => void
 }
 
-// 兜底收款码输入项：支持手动填写或上传图片识别，有内容时展示预览
 const FallbackQrField: React.FC<FallbackQrFieldProps> = ({ label, payType, placeholder, value, onChange }) => {
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    // 重置选择，保证重复上传同一张图片也能触发识别
     e.target.value = ''
     if (!file) return
-
     const content = await decodeQRFromFile(file)
     if (content) {
       onChange(content)
@@ -36,69 +33,31 @@ const FallbackQrField: React.FC<FallbackQrFieldProps> = ({ label, payType, place
   }
 
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <label className="text-xs font-medium text-muted-foreground">{label}</label>
-        <Button
-          variant="ghost"
-          size="sm"
-          asChild
-          className="h-7 px-2 text-xs rounded-xl hover:bg-primary/10 hover:text-primary cursor-pointer"
-        >
-          <label>
-            <Upload className="size-3" />
-            上传识别
-            <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
-          </label>
+    <div className="info-surface space-y-3 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <label className="form-label">{label}</label>
+        <Button variant="ghost" size="sm" asChild className="h-7 cursor-pointer px-2">
+          <label><Upload className="size-3.5" />上传识别<input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" /></label>
         </Button>
       </div>
-      <Input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="font-mono text-xs"
-      />
-      {value && (
-        <div className="pt-2 flex justify-center">
-          <QRCodeView url={value} size={120} payType={payType} />
-        </div>
-      )}
+      <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="bg-card font-mono text-[13px]" />
+      {value && <div className="flex justify-center pt-2"><QRCodeView url={value} size={120} payType={payType} /></div>}
     </div>
   )
 }
 
 export const SettingsView: React.FC = () => {
   const queryClient = useQueryClient()
-
-  const { data } = useQuery({
-    queryKey: ['system-settings'],
-    queryFn: settingsApi.get,
-  })
-
+  const { data } = useQuery({ queryKey: ['system-settings'], queryFn: settingsApi.get })
   const [formData, setFormData] = useState<Partial<SystemSettings>>({
-    user: '',
-    pass: '',
-    notifyUrl: '',
-    returnUrl: '',
-    key: '',
-    close: '5',
-    payQf: '1',
-    wxpay: '',
-    zfbpay: '',
+    user: '', pass: '', notifyUrl: '', returnUrl: '', key: '', close: '5', payQf: '1', wxpay: '', zfbpay: '',
   })
 
   useEffect(() => {
     if (data) {
       setFormData({
-        user: data.user || '',
-        pass: '',
-        notifyUrl: data.notifyUrl || '',
-        returnUrl: data.returnUrl || '',
-        key: data.key || '',
-        close: data.close || '5',
-        payQf: data.payQf || '1',
-        wxpay: data.wxpay || '',
-        zfbpay: data.zfbpay || '',
+        user: data.user || '', pass: '', notifyUrl: data.notifyUrl || '', returnUrl: data.returnUrl || '',
+        key: data.key || '', close: data.close || '5', payQf: data.payQf || '1', wxpay: data.wxpay || '', zfbpay: data.zfbpay || '',
       })
     }
   }, [data])
@@ -109,9 +68,7 @@ export const SettingsView: React.FC = () => {
       toast.success('系统配置已成功保存')
       queryClient.invalidateQueries({ queryKey: ['system-settings'] })
     },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '保存配置失败')
-    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '保存配置失败'),
   })
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -119,163 +76,127 @@ export const SettingsView: React.FC = () => {
     updateMutation.mutate(formData)
   }
 
-  // 随机生成 32 位安全 Key：使用 crypto.getRandomValues，避免 Math.random 产生可预测密钥
   const generateRandomKey = () => {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
     const randomBytes = new Uint32Array(32)
     crypto.getRandomValues(randomBytes)
     let res = ''
-    for (let i = 0; i < randomBytes.length; i++) {
-      res += chars.charAt(randomBytes[i] % chars.length)
-    }
+    for (let i = 0; i < randomBytes.length; i++) res += chars.charAt(randomBytes[i] % chars.length)
     setFormData((prev) => ({ ...prev, key: res }))
   }
 
   return (
-    <div className="space-y-6">
-      <form onSubmit={handleSubmit}>
-        <Card className="p-6">
-          <CardHeader className="p-0 pb-6 flex flex-row items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-2xl bg-primary/10 text-primary">
-                <Settings className="size-4" />
-              </div>
-              <div>
-                <CardTitle className="text-base">全局核心配置</CardTitle>
-                <p className="text-xs text-muted-foreground mt-0.5">修改商户通信密钥、回调地址与收款策略</p>
-              </div>
-            </div>
-            <Button type="submit" disabled={updateMutation.isPending} className="gap-1.5 rounded-2xl">
-              <Save className="size-3.5" />
-              保存配置
-            </Button>
-          </CardHeader>
+    <form onSubmit={handleSubmit} className="page-stack">
+      <Card className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex items-center gap-3">
+          <div className="section-icon"><Settings className="size-[18px]" /></div>
+          <div>
+            <div className="text-sm font-semibold text-[var(--slate-900)]">全局系统配置</div>
+            <div className="mt-0.5 text-xs text-muted-foreground">管理商户接入、收款策略与管理员安全设置</div>
+          </div>
+        </div>
+        <Button type="submit" disabled={updateMutation.isPending} className="w-full sm:w-auto">
+          <Save className="size-4" />{updateMutation.isPending ? '正在保存...' : '保存全部配置'}
+        </Button>
+      </Card>
 
-          <CardContent className="p-0 space-y-5">
-            {/* 商户通讯密钥 */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-                  <Key className="size-3.5 text-primary" /> 商户通讯密钥 (Key)
-                </label>
-                <div className="flex items-center gap-1">
-                  <CopyButton text={formData.key || ''} label="商户 Key" />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={generateRandomKey}
-                    className="h-7 px-2 text-xs rounded-xl hover:bg-primary/10 hover:text-primary"
-                  >
-                    <RefreshCw className="size-3" />
-                    随机生成
-                  </Button>
-                </div>
-              </div>
-              <Input
-                value={formData.key}
-                onChange={(e) => setFormData({ ...formData, key: e.target.value })}
-                placeholder="用于与监控端及商户系统进行签名验证的密钥"
-                className="font-mono text-xs"
-              />
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <div className="section-icon"><Key className="size-[18px]" /></div>
+            <div>
+              <CardTitle>商户接入配置</CardTitle>
+              <p className="mt-1 text-[13px] text-muted-foreground">通讯密钥用于监控端和商户系统的 HMAC 签名验证</p>
             </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="merchant-key" className="form-label">商户通讯密钥（Key）</label>
+              <div className="flex items-center gap-1">
+                <CopyButton text={formData.key || ''} label="商户 Key" />
+                <Button type="button" variant="ghost" size="sm" onClick={generateRandomKey}><RefreshCw className="size-3.5" />随机生成</Button>
+              </div>
+            </div>
+            <Input id="merchant-key" value={formData.key} onChange={(e) => setFormData({ ...formData, key: e.target.value })} placeholder="用于与监控端及商户系统进行签名验证的密钥" className="font-mono text-[13px]" />
+            <p className="text-xs leading-5 text-muted-foreground">请妥善保管此密钥，不要提交到代码仓库或暴露给买家。</p>
+          </div>
 
-            {/* 异步通知与同步跳转 URL */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">全局默认异步通知 URL (Notify URL)</label>
-                <Input
-                  value={formData.notifyUrl}
-                  onChange={(e) => setFormData({ ...formData, notifyUrl: e.target.value })}
-                  placeholder="http://..."
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">全局默认同步跳转 URL (Return URL)</label>
-                <Input
-                  value={formData.returnUrl}
-                  onChange={(e) => setFormData({ ...formData, returnUrl: e.target.value })}
-                  placeholder="http://..."
-                />
-              </div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <label htmlFor="notify-url" className="form-label">默认异步通知 URL（Notify URL）</label>
+              <Input id="notify-url" value={formData.notifyUrl} onChange={(e) => setFormData({ ...formData, notifyUrl: e.target.value })} placeholder="https://merchant.example.com/notify" />
+              <p className="text-xs text-muted-foreground">支付成功后服务端向该地址发送回调</p>
             </div>
+            <div className="space-y-2">
+              <label htmlFor="return-url" className="form-label">默认同步跳转 URL（Return URL）</label>
+              <Input id="return-url" value={formData.returnUrl} onChange={(e) => setFormData({ ...formData, returnUrl: e.target.value })} placeholder="https://merchant.example.com/return" />
+              <p className="text-xs text-muted-foreground">买家支付完成后返回的商户页面</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
-            {/* 超时与加减价 */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">订单超时自动关闭 (分钟)</label>
-                <Input
-                  type="number"
-                  value={formData.close}
-                  onChange={(e) => setFormData({ ...formData, close: e.target.value })}
-                  placeholder="默认 5 分钟"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">金额区分策略 (payQf)</label>
-                <select
-                  value={formData.payQf}
-                  onChange={(e) => setFormData({ ...formData, payQf: e.target.value })}
-                  className="flex h-10 w-full rounded-2xl border border-input bg-background/80 px-3.5 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <option value="1">递增区分金额 (+0.01, +0.02...)</option>
-                  <option value="2">递减区分金额 (-0.01, -0.02...)</option>
-                </select>
-              </div>
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <div className="section-icon"><SlidersHorizontal className="size-[18px]" /></div>
+            <div>
+              <CardTitle>订单与收款策略</CardTitle>
+              <p className="mt-1 text-[13px] text-muted-foreground">设置订单有效期、金额区分方式及默认兜底收款码</p>
             </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <label htmlFor="order-close" className="form-label">订单超时自动关闭（分钟）</label>
+              <Input id="order-close" type="number" value={formData.close} onChange={(e) => setFormData({ ...formData, close: e.target.value })} placeholder="默认 5 分钟" />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="price-strategy" className="form-label">金额区分策略（payQf）</label>
+              <select id="price-strategy" value={formData.payQf} onChange={(e) => setFormData({ ...formData, payQf: e.target.value })} className="console-select">
+                <option value="1">递增区分金额（+0.01、+0.02…）</option>
+                <option value="2">递减区分金额（-0.01、-0.02…）</option>
+              </select>
+            </div>
+          </div>
 
-            {/* 默认兜底收款码 */}
-            <div className="pt-4 border-t border-border/60">
-              <div className="text-xs font-semibold text-foreground mb-1 flex items-center gap-1.5">
-                <QrCode className="size-3.5 text-primary" /> 默认收款码（兜底）
-              </div>
-              <p className="text-xs text-muted-foreground mb-3">码库中没有匹配的固定金额码或通用码时使用</p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <FallbackQrField
-                  label="微信默认收款码 (wxpay)"
-                  payType={1}
-                  placeholder="wxp://..."
-                  value={formData.wxpay || ''}
-                  onChange={(value) => setFormData((prev) => ({ ...prev, wxpay: value }))}
-                />
-                <FallbackQrField
-                  label="支付宝默认收款码 (zfbpay)"
-                  payType={2}
-                  placeholder="https://qr.alipay.com/..."
-                  value={formData.zfbpay || ''}
-                  onChange={(value) => setFormData((prev) => ({ ...prev, zfbpay: value }))}
-                />
-              </div>
+          <div className="border-t border-border/60 pt-5">
+            <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-[var(--slate-900)]"><QrCode className="size-4 text-primary" />默认收款码（兜底）</div>
+            <p className="mb-4 text-[13px] text-muted-foreground">码库中没有匹配的固定金额码或通用码时使用</p>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <FallbackQrField label="微信默认收款码（wxpay）" payType={1} placeholder="wxp://..." value={formData.wxpay || ''} onChange={(value) => setFormData((prev) => ({ ...prev, wxpay: value }))} />
+              <FallbackQrField label="支付宝默认收款码（zfbpay）" payType={2} placeholder="https://qr.alipay.com/..." value={formData.zfbpay || ''} onChange={(value) => setFormData((prev) => ({ ...prev, zfbpay: value }))} />
             </div>
+          </div>
+        </CardContent>
+      </Card>
 
-            {/* 修改管理员凭据 */}
-            <div className="pt-4 border-t border-border/60">
-              <div className="text-xs font-semibold text-foreground mb-3 flex items-center gap-1.5">
-                <Shield className="size-3.5 text-primary" /> 管理员凭据修改
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-muted-foreground">管理员用户名</label>
-                  <Input
-                    value={formData.user}
-                    onChange={(e) => setFormData({ ...formData, user: e.target.value })}
-                    placeholder="管理员用户名"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-muted-foreground">新密码 (留空则不修改)</label>
-                  <Input
-                    type="password"
-                    value={formData.pass}
-                    onChange={(e) => setFormData({ ...formData, pass: e.target.value })}
-                    placeholder="不修改请留空"
-                  />
-                </div>
-              </div>
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <div className="section-icon"><Shield className="size-[18px]" /></div>
+            <div>
+              <CardTitle>管理员安全</CardTitle>
+              <p className="mt-1 text-[13px] text-muted-foreground">更新控制台登录凭据，密码留空则保持不变</p>
             </div>
-          </CardContent>
-        </Card>
-      </form>
-    </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <label htmlFor="admin-username" className="form-label">管理员用户名</label>
+              <Input id="admin-username" value={formData.user} onChange={(e) => setFormData({ ...formData, user: e.target.value })} placeholder="管理员用户名" autoComplete="username" />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="admin-password" className="form-label">新密码（留空则不修改）</label>
+              <Input id="admin-password" type="password" value={formData.pass} onChange={(e) => setFormData({ ...formData, pass: e.target.value })} placeholder="不修改请留空" autoComplete="new-password" />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </form>
   )
 }

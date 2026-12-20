@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { publicPaymentApi } from '@/api'
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import { QRCodeView } from '@/components/common/qr-code-view'
-import { Clock, AlertCircle, Smartphone } from 'lucide-react'
+import { Clock, AlertCircle, Smartphone, WalletCards, ShieldCheck, ReceiptText } from 'lucide-react'
 
 interface PaymentViewProps {
   publicToken: string
@@ -11,15 +11,11 @@ interface PaymentViewProps {
 
 export const PaymentView: React.FC<PaymentViewProps> = ({ publicToken }) => {
   const [remaining, setRemaining] = useState<number | null>(null)
-
-  // 1. 获取公开订单详情
   const { data: order, isLoading, error } = useQuery({
     queryKey: ['payment-order', publicToken],
     queryFn: () => publicPaymentApi.getOrder(publicToken),
     enabled: !!publicToken,
   })
-
-  // 2. 仅在订单确实处于待支付时短轮询；已支付或已关闭立即停止，避免无意义请求触发限流
   const { data: checkData } = useQuery({
     queryKey: ['payment-check', publicToken],
     queryFn: () => publicPaymentApi.checkOrder(publicToken),
@@ -27,50 +23,40 @@ export const PaymentView: React.FC<PaymentViewProps> = ({ publicToken }) => {
     refetchInterval: (query) => (query.state.data?.state === 0 ? 2000 : false),
   })
 
-  // 初始化并维护倒计时
   useEffect(() => {
-    if (order?.remainingSeconds !== undefined) {
-      setRemaining(order.remainingSeconds)
-    }
+    if (order?.remainingSeconds !== undefined) setRemaining(order.remainingSeconds)
   }, [order?.remainingSeconds])
 
   useEffect(() => {
     if (remaining === null || remaining <= 0) return
-    const timer = setInterval(() => {
-      setRemaining((prev) => (prev && prev > 0 ? prev - 1 : 0))
-    }, 1000)
+    const timer = setInterval(() => setRemaining((prev) => (prev && prev > 0 ? prev - 1 : 0)), 1000)
     return () => clearInterval(timer)
   }, [remaining])
 
-  // 当检测到已支付 (state === 1) 时跳转结果页
   const currentState = checkData?.state ?? order?.state
-
   useEffect(() => {
-    if (currentState === 1) {
-      window.location.hash = `#/payment/result/${publicToken}`
-    }
+    if (currentState === 1) window.location.hash = `#/payment/result/${publicToken}`
   }, [currentState, publicToken])
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <div className="p-8 rounded-3xl bg-card border border-border/80 text-center shadow-lg">
-          <div className="size-8 border-3 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-          <div className="text-sm font-medium">正在拉取收银台数据...</div>
-        </div>
+      <div className="flex min-h-screen items-center justify-center bg-background p-4">
+        <Card className="w-full max-w-sm p-8 text-center">
+          <div className="mx-auto mb-4 size-8 animate-spin rounded-full border-[3px] border-primary border-t-transparent" />
+          <div className="text-sm font-semibold text-[var(--slate-900)]">正在加载安全收银台</div>
+          <div className="mt-2 text-[13px] text-muted-foreground">请稍候，正在核验订单信息</div>
+        </Card>
       </div>
     )
   }
 
   if (error || !order) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <Card className="max-w-md w-full p-6 text-center">
-          <div className="p-3 bg-destructive/10 text-destructive rounded-2xl w-fit mx-auto mb-3">
-            <AlertCircle className="size-6" />
-          </div>
-          <CardTitle className="text-base">无法加载订单</CardTitle>
-          <p className="text-xs text-muted-foreground mt-2">该支付令牌不存在或已过期失效，请重新发起交易。</p>
+      <div className="flex min-h-screen items-center justify-center bg-background p-4">
+        <Card className="w-full max-w-md p-8 text-center">
+          <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-xl bg-destructive/10 text-destructive"><AlertCircle className="size-6" /></div>
+          <h1 className="text-lg font-bold text-[var(--slate-900)]">无法加载订单</h1>
+          <p className="mt-2 text-[13px] leading-6 text-muted-foreground">该支付令牌不存在或已过期失效，请返回商户重新发起交易。</p>
         </Card>
       </div>
     )
@@ -79,78 +65,78 @@ export const PaymentView: React.FC<PaymentViewProps> = ({ publicToken }) => {
   const isWechat = order.payType === 1
   const isAlipay = order.payType === 2
   const payTypeName = isWechat ? '微信' : isAlipay ? '支付宝' : '在线'
-
   const minutes = Math.floor((remaining || 0) / 60)
   const seconds = (remaining || 0) % 60
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <Card className="max-w-md w-full p-6 shadow-xl border-border/80">
-        <CardHeader className="p-0 pb-4 text-center">
-          <div className="flex items-center justify-center gap-2 mb-2">
-            <div className={`p-2 rounded-2xl ${isWechat ? 'bg-emerald-500/10 text-emerald-600' : 'bg-blue-500/10 text-blue-600'}`}>
-              <Smartphone className="size-5" />
-            </div>
-            <CardTitle className="text-lg font-bold">
-              {payTypeName} 扫码支付
-            </CardTitle>
+    <div className="min-h-screen bg-background px-4 py-6 sm:px-6 sm:py-10">
+      <div className="mx-auto max-w-[860px]">
+        <div className="mb-6 flex items-center justify-center gap-2.5">
+          <div className="flex size-9 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#2563eb] to-[#06b6d4] text-white"><WalletCards className="size-5" /></div>
+          <div>
+            <div className="text-[17px] font-bold tracking-[-0.02em] text-[var(--slate-900)]">安全收银台</div>
+            <div className="text-[9px] font-medium tracking-[0.14em] text-muted-foreground">SECURE CHECKOUT</div>
           </div>
-          <p className="text-xs text-muted-foreground">
-            请使用 {payTypeName} APP 扫描下方二维码完成支付
-          </p>
-        </CardHeader>
+        </div>
 
-        <CardContent className="p-0 flex flex-col items-center space-y-4">
-          {/* 金额提示 */}
-          <div className="text-center py-1">
-            <div className="text-3xl font-extrabold tracking-tight text-primary">
-              <span className="text-lg mr-0.5">¥</span>
-              {order.reallyPrice}
-            </div>
-            {order.price !== order.reallyPrice && (
-              <div className="text-xs font-medium text-amber-600 dark:text-amber-400 mt-1 bg-amber-500/10 px-2.5 py-1 rounded-xl">
-                ⚠️ 为保证即时到账，请务必支付实付金额 <b>{order.reallyPrice}</b> 元
+        <Card className="overflow-hidden p-0 shadow-[0_16px_50px_-20px_rgba(15,23,42,0.18)]">
+          <div className="grid md:grid-cols-[0.95fr_1.05fr]">
+            <div className="bg-[var(--surface-2)] p-6 sm:p-8 md:border-r md:border-border/60">
+              <div className="flex items-center gap-2 text-[13px] font-medium text-muted-foreground"><ReceiptText className="size-4 text-primary" />本次应付金额</div>
+              <div className="mt-4 text-[40px] font-bold leading-none tracking-[-0.04em] text-[var(--slate-900)]" data-numeric="true">
+                <span className="mr-1 text-xl font-semibold text-primary">¥</span>{order.reallyPrice}
               </div>
-            )}
-          </div>
+              {order.price !== order.reallyPrice && (
+                <div className="mt-4 rounded-lg border border-amber-500/20 bg-amber-500/[0.07] px-3 py-2.5 text-xs leading-5 text-amber-700">
+                  为准确匹配到账，请务必支付实付金额 <strong>{order.reallyPrice}</strong> 元。
+                </div>
+              )}
 
-          {/* 二维码展示区 */}
-          <div className="py-2">
-            {order.payUrl ? (
-              <QRCodeView
-                url={order.payUrl}
-                size={210}
-                payType={order.payType}
-              />
-            ) : (
-              <div className="size-52 bg-muted/60 rounded-2xl flex items-center justify-center text-xs text-muted-foreground">
-                未获取到有效收款码
+              <div className="mt-7 space-y-3 border-t border-border/60 pt-5 text-[13px]">
+                <div className="flex items-start justify-between gap-4">
+                  <span className="shrink-0 text-muted-foreground">商户单号</span>
+                  <span className="break-all text-right font-mono font-medium text-foreground">{order.payId}</span>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-muted-foreground">订单标价</span>
+                  <span className="font-medium text-foreground" data-numeric="true">¥ {order.price}</span>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-muted-foreground">支付方式</span>
+                  <span className="font-medium text-foreground">{payTypeName}支付</span>
+                </div>
               </div>
-            )}
-          </div>
 
-          {/* 倒计时与安全提示 */}
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/40 px-3 py-1.5 rounded-full border border-border/60">
-            <Clock className="size-3.5 text-primary" />
-            <span>支付有效倒计时: </span>
-            <span className="font-mono font-bold text-foreground">
-              {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
-            </span>
-          </div>
+              <div className="mt-7 flex items-start gap-2 text-xs leading-5 text-muted-foreground">
+                <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                <span>支付状态由服务端实时核验，请勿关闭页面或重复付款。</span>
+              </div>
+            </div>
 
-          {/* 订单详细信息折叠 */}
-          <div className="w-full pt-3 border-t border-border/60 text-xs space-y-1.5 text-muted-foreground">
-            <div className="flex justify-between">
-              <span>商户单号：</span>
-              <span className="font-mono text-foreground font-medium">{order.payId}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>订单标价：</span>
-              <span>¥ {order.price}</span>
+            <div className="flex flex-col items-center justify-center p-6 text-center sm:p-8">
+              <div className={`mb-3 flex size-11 items-center justify-center rounded-xl ${isWechat ? 'bg-emerald-500/10 text-emerald-600' : 'bg-blue-500/10 text-blue-600'}`}><Smartphone className="size-5" /></div>
+              <h1 className="text-xl font-bold tracking-[-0.02em] text-[var(--slate-900)]">{payTypeName}扫码支付</h1>
+              <p className="mt-2 text-[13px] text-muted-foreground">请使用{payTypeName} App 扫描下方二维码</p>
+
+              <div className="my-6">
+                {order.payUrl ? (
+                  <QRCodeView url={order.payUrl} size={210} payType={order.payType} />
+                ) : (
+                  <div className="flex size-56 items-center justify-center rounded-xl border border-dashed border-border bg-[var(--surface-2)] px-6 text-[13px] text-muted-foreground">未获取到有效收款码</div>
+                )}
+              </div>
+
+              <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-[var(--surface-2)] px-3.5 py-2 text-[13px] text-muted-foreground">
+                <Clock className="size-4 text-primary" />
+                <span>支付剩余时间</span>
+                <span className="font-mono font-bold tabular-nums text-foreground">{String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</span>
+              </div>
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </Card>
+
+        <div className="mt-5 text-center text-xs text-muted-foreground">安全收银台 · 订单信息加密传输</div>
+      </div>
     </div>
   )
 }

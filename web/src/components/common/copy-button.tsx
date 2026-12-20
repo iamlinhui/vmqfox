@@ -29,7 +29,7 @@ export const CopyButton: React.FC<CopyButtonProps> = ({ text, label, className =
       variant="ghost"
       size="sm"
       onClick={handleCopy}
-      className={`h-7 px-2 text-xs rounded-xl hover:bg-primary/10 hover:text-primary transition-all ${className}`}
+      className={`h-7 rounded-lg px-2 text-xs transition-all ${className}`}
     >
       {copied ? <Check className="size-3.5 text-primary" /> : <Copy className="size-3.5" />}
       {copied ? '已复制' : '复制'}

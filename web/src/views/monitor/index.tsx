@@ -2,17 +2,16 @@ import React from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { monitorApi, settingsApi } from '@/api'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
 import { QRCodeView } from '@/components/common/qr-code-view'
 import { CopyButton } from '@/components/common/copy-button'
-import { Activity, Heart, Radio, ShieldCheck, CheckCircle2, AlertTriangle, XCircle } from 'lucide-react'
+import { Activity, Heart, Radio, ShieldCheck, CheckCircle2, AlertTriangle, XCircle, Download, Smartphone } from 'lucide-react'
 import dayjs from 'dayjs'
 
-// 将时间戳格式化为 YYYY-MM-DD HH:mm:ss
 const formatTimestamp = (val: string | number | undefined) => {
   if (!val || val === '0' || val === 0 || val === '') return '暂无记录'
   const num = typeof val === 'string' ? parseInt(val, 10) : val
   if (isNaN(num) || num <= 0) return '暂无记录'
-  // 若为 10 位秒级时间戳，转为毫秒
   const timestamp = num < 10000000000 ? num * 1000 : num
   return dayjs(timestamp).format('YYYY-MM-DD HH:mm:ss')
 }
@@ -21,165 +20,141 @@ export const MonitorView: React.FC = () => {
   const { data: monitorData } = useQuery({
     queryKey: ['monitor-status'],
     queryFn: monitorApi.get,
-    refetchInterval: 5000, // 5秒自动拉取最新心跳
+    refetchInterval: 5000,
   })
+  const { data: settingsData } = useQuery({ queryKey: ['system-settings'], queryFn: settingsApi.get })
 
-  const { data: settingsData } = useQuery({
-    queryKey: ['system-settings'],
-    queryFn: settingsApi.get,
-  })
-
-  // 监控端状态以后端返回的 jkstate 为唯一事实来源：1=在线，0=掉线，-1/其他=未绑定或暂无心跳。
-  // 该值由后端心跳上报与生命周期任务（VMQ_MONITOR_HEARTBEAT_TIMEOUT，默认 180 秒）统一维护，
-  // 前端不再自行按时间计算，避免与后端下单门禁的判定阈值出现漂移。
+  // 在线状态完全以后端 jkstate 为准，避免与下单门禁产生判定漂移。
   const monitorState = monitorData?.jkstate
-
   let statusText = '未绑定或暂无心跳'
-  let statusColor = 'text-amber-600 dark:text-amber-400'
-  let statusBg = 'bg-amber-500/10 border-amber-500/20'
+  let statusDescription = '等待监控端完成配置'
+  let statusColor = 'text-amber-600'
+  let statusBg = 'bg-amber-500/10'
   let StatusIcon = AlertTriangle
 
   if (monitorState === '1') {
-    statusText = '监控端运行正常 (已连接)'
-    statusColor = 'text-emerald-600 dark:text-emerald-400'
-    statusBg = 'bg-emerald-500/10 border-emerald-500/20'
+    statusText = '监控端运行正常'
+    statusDescription = '连接稳定，正在接收心跳'
+    statusColor = 'text-emerald-600'
+    statusBg = 'bg-emerald-500/10'
     StatusIcon = CheckCircle2
   } else if (monitorState === '0') {
-    statusText = '监控端已掉线，请检查手机 App 是否存活'
+    statusText = '监控端已掉线'
+    statusDescription = '请检查手机 App 是否存活'
     statusColor = 'text-destructive'
-    statusBg = 'bg-destructive/10 border-destructive/20'
+    statusBg = 'bg-destructive/10'
     StatusIcon = XCircle
   }
 
-  /**
-   * 生成 Android 监控端可解析的配置码。
-   *
-   * 当前 vmqApk 的 MainActivity 按 `/` 切分配置码，取第一段作为主机、第二段作为密钥，
-   * 并自行拼接协议前缀。因此这里必须输出 `host[:port]/key`，不能带 http(s):// 前缀，
-   * 否则 App 会因切分出 3 段而直接报「二维码错误」。
-   */
+  // App 按 `/` 切分配置码，格式必须保持为 host[:port]/key。
   const host = window.location.host
   const key = settingsData?.key || ''
   const configString = key ? `${host}/${key}` : ''
 
   return (
-    <div className="space-y-6">
-      {/* 顶部三栏指标卡片 */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* 监控端当前状态：仅展示在线/离线，不提供开关操作 */}
-        <Card className="p-5 flex items-center gap-4">
+    <div className="page-stack">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <Card className="p-5">
           <div className="flex items-center gap-4">
-            <div className={`p-3 rounded-2xl ${statusBg} ${statusColor} shrink-0`}>
-              <StatusIcon className="size-5" />
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground font-medium">监控端运行状态</div>
-              <div className={`text-sm font-semibold mt-1 ${statusColor}`}>
-                {statusText}
-              </div>
+            <div className={`flex size-12 shrink-0 items-center justify-center rounded-xl ${statusBg} ${statusColor}`}><StatusIcon className="size-5" /></div>
+            <div className="min-w-0">
+              <div className="text-[13px] text-muted-foreground">监控端运行状态</div>
+              <div className={`status-dot mt-1.5 text-sm font-semibold ${statusColor}`}>{statusText}</div>
+              <div className="mt-1 text-xs text-muted-foreground">{statusDescription}</div>
             </div>
           </div>
         </Card>
 
-        {/* 最近一次心跳 */}
-        <Card className="p-5 flex items-center gap-4">
-          <div className="p-3 rounded-2xl bg-emerald-500/10 text-emerald-600 shrink-0">
-            <Heart className="size-5 animate-pulse" />
-          </div>
-          <div>
-            <div className="text-xs text-muted-foreground font-medium">最近一次心跳记录</div>
-            <div className="text-sm font-semibold mt-1 font-mono">
-              {formatTimestamp(monitorData?.lastheart)}
+        <Card className="p-5">
+          <div className="flex items-center gap-4">
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600"><Heart className="size-5" /></div>
+            <div className="min-w-0">
+              <div className="text-[13px] text-muted-foreground">最近一次心跳</div>
+              <div className="mt-1.5 font-mono text-sm font-semibold text-foreground">{formatTimestamp(monitorData?.lastheart)}</div>
+              <div className="mt-1 text-xs text-muted-foreground">每 5 秒自动同步状态</div>
             </div>
           </div>
         </Card>
 
-        {/* 最近一次收款推送 */}
-        <Card className="p-5 flex items-center gap-4">
-          <div className="p-3 rounded-2xl bg-primary/10 text-primary shrink-0">
-            <Radio className="size-5" />
-          </div>
-          <div>
-            <div className="text-xs text-muted-foreground font-medium">最近一次收款推送</div>
-            <div className="text-sm font-semibold mt-1 font-mono">
-              {formatTimestamp(monitorData?.lastpay)}
+        <Card className="p-5">
+          <div className="flex items-center gap-4">
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Radio className="size-5" /></div>
+            <div className="min-w-0">
+              <div className="text-[13px] text-muted-foreground">最近一次收款推送</div>
+              <div className="mt-1.5 font-mono text-sm font-semibold text-foreground">{formatTimestamp(monitorData?.lastpay)}</div>
+              <div className="mt-1 text-xs text-muted-foreground">微信 / 支付宝到账通知</div>
             </div>
           </div>
         </Card>
       </div>
 
-      {/* 扫码绑定与配置说明 */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* 二维码快捷扫码绑定 */}
-        <Card className="p-6 flex flex-col items-center justify-between text-center">
-          <CardHeader className="p-0 pb-3">
-            <CardTitle className="text-base">App 扫码快捷配置</CardTitle>
-            <p className="text-xs text-muted-foreground mt-0.5">在监控端 App 扫一扫即可完成服务器与 Key 绑定</p>
-          </CardHeader>
-          <CardContent className="p-0 flex flex-col items-center space-y-3">
-            <div className="py-2">
-              {configString ? (
-                <QRCodeView url={configString} size={180} />
-              ) : (
-                <div className="size-44 bg-muted/60 rounded-2xl flex items-center justify-center text-xs text-muted-foreground">
-                  请先在系统设置中配置密钥
-                </div>
-              )}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+        <Card>
+          <CardHeader className="items-center text-center">
+            <div className="section-icon"><Smartphone className="size-[18px]" /></div>
+            <div>
+              <CardTitle>App 扫码快捷配置</CardTitle>
+              <p className="mt-1 text-[13px] leading-5 text-muted-foreground">使用监控端 App 扫一扫，自动绑定服务器与通讯密钥</p>
             </div>
+          </CardHeader>
+          <CardContent className="flex flex-col items-center gap-4">
+            {configString ? (
+              <QRCodeView url={configString} size={180} />
+            ) : (
+              <div className="flex size-[206px] items-center justify-center rounded-xl border border-dashed border-border bg-[var(--surface-2)] px-6 text-center text-[13px] leading-6 text-muted-foreground">
+                请先在系统设置中配置商户通讯密钥
+              </div>
+            )}
             {configString && (
-              <div className="w-full flex items-center justify-between bg-muted/40 p-2.5 rounded-2xl border border-border/70 text-xs">
-                <span className="font-mono truncate max-w-[180px] text-muted-foreground">{configString}</span>
+              <div className="info-surface flex w-full items-center justify-between gap-2 p-2.5 text-[13px]">
+                <span className="min-w-0 truncate font-mono text-muted-foreground">{configString}</span>
                 <CopyButton text={configString} label="配置参数" />
               </div>
             )}
           </CardContent>
         </Card>
 
-        {/* Android 监控端配置与保活指南 */}
-        <Card className="lg:col-span-2 p-6 flex flex-col justify-between">
-          <CardHeader className="p-0 pb-4">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-2xl bg-primary/10 text-primary">
-                <Activity className="size-4" />
-              </div>
+        <Card className="xl:col-span-2">
+          <CardHeader>
+            <div className="flex items-center gap-3">
+              <div className="section-icon"><Activity className="size-[18px]" /></div>
               <div>
-                <CardTitle className="text-base">Android 监控端 App 对接与保活说明</CardTitle>
-                <p className="text-xs text-muted-foreground mt-0.5">配合 vmqApk 安装在专用安卓手机上进行收款自动化监听</p>
+                <CardTitle>Android 监控端对接</CardTitle>
+                <p className="mt-1 text-[13px] text-muted-foreground">安装配套 vmqApk，在专用安卓手机上监听收款通知</p>
               </div>
             </div>
           </CardHeader>
-          <CardContent className="p-0 space-y-4 text-xs leading-relaxed text-muted-foreground">
-            <div className="p-4 rounded-2xl bg-muted/40 border border-border/70 space-y-2">
-              <div className="flex items-center gap-1.5 font-medium text-foreground">
-                <ShieldCheck className="size-4 text-primary" />
-                <span>配置与保活步骤：</span>
-              </div>
-              <ol className="list-decimal list-inside space-y-1.5 pl-1">
-                <li>安装系统配套的 Android 监控端 App (vmqApk)。</li>
-                <li>在手机设置中为 App 授予「<b>通知监听权限</b>」并加入「<b>电池白名单 / 无限制运行</b>」。</li>
-                <li>打开 App 使用扫一扫扫描左侧二维码，或手动填入左下方的配置数据。</li>
-                <li>点击「保存并启动监控」，上方状态指示灯变绿且显示实时心跳时间即代表连接成功。</li>
+          <CardContent className="space-y-4">
+            <div className="info-surface p-5">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--slate-900)]"><ShieldCheck className="size-4 text-primary" />配置与保活步骤</div>
+              <ol className="mt-4 space-y-3 text-[13px] leading-6 text-muted-foreground">
+                {[
+                  '安装系统配套的 Android 监控端 App（vmqApk）。',
+                  '授予「通知监听权限」，并加入「电池白名单 / 无限制运行」。',
+                  '扫描左侧二维码，或手动填写主机与通讯密钥。',
+                  '点击「保存并启动监控」，确认状态变绿且出现实时心跳。',
+                ].map((text, index) => (
+                  <li key={text} className="flex gap-3">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/10 text-[11px] font-semibold text-primary">{index + 1}</span>
+                    <span>{text}</span>
+                  </li>
+                ))}
               </ol>
-              <div className="pt-1 text-[11px]">
-                配置数据格式为 <span className="font-mono text-foreground">主机[:端口]/通讯密钥</span>，
-                App 会按该格式解析服务器地址与密钥。本机调试请使用局域网 IP，不要使用 localhost。
+              <div className="mt-4 border-t border-border/60 pt-3 text-xs leading-5 text-muted-foreground">
+                配置格式为 <span className="font-mono text-foreground">主机[:端口]/通讯密钥</span>。本机调试请使用局域网 IP，不要使用 localhost。
               </div>
             </div>
 
-            <div className="flex items-center justify-between p-3.5 rounded-2xl border border-border/60 bg-background/50">
+            <div className="flex flex-col gap-4 rounded-xl border border-primary/15 bg-primary/[0.04] p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <div className="font-semibold text-foreground">配套客户端下载</div>
-                <div className="text-[11px] text-muted-foreground mt-0.5">支持微信/支付宝官方通知与免密支付自动监听</div>
+                <div className="text-sm font-semibold text-[var(--slate-900)]">配套客户端</div>
+                <div className="mt-1 text-[13px] text-muted-foreground">支持微信与支付宝官方通知监听</div>
               </div>
-              <a
-                /* 配套监控端客户端已改由本人 fork 维护，下载入口指向 hulisang/vmqApk 的 Releases */
-                href="https://github.com/hulisang/vmqApk/releases"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3.5 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-all"
-              >
-                下载最新版 APK
-              </a>
+              <Button asChild className="shrink-0">
+                <a href="https://github.com/hulisang/vmqApk/releases" target="_blank" rel="noopener noreferrer">
+                  <Download className="size-4" />下载最新版 APK
+                </a>
+              </Button>
             </div>
           </CardContent>
         </Card>

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '@/components/ui/table'
 import { StatusBadge } from '@/components/common/status-badge'
 import { CopyButton } from '@/components/common/copy-button'
+import { EmptyState } from '@/components/common/empty-state'
 import {
   ReceiptText,
   RotateCcw,
@@ -27,79 +28,96 @@ export const OrdersView: React.FC = () => {
     queryFn: () => orderApi.list({ page, limit, state: stateFilter }),
   })
 
-  // 补单 Mutation
   const reissueMutation = useMutation({
     mutationFn: (id: number) => orderApi.reissue(id),
     onSuccess: () => {
       toast.success('补单通知已成功触发')
       queryClient.invalidateQueries({ queryKey: ['orders-list'] })
     },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '补单失败')
-    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '补单失败'),
   })
 
-  // 单条删除 Mutation
   const deleteMutation = useMutation({
     mutationFn: (id: number) => orderApi.delete(id),
     onSuccess: () => {
       toast.success('订单已删除')
       queryClient.invalidateQueries({ queryKey: ['orders-list'] })
     },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '删除失败')
-    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '删除失败'),
   })
 
-  // 关闭超时订单 Mutation
   const closeExpiredMutation = useMutation({
     mutationFn: () => orderApi.closeExpired(),
     onSuccess: (res) => {
       toast.success(`已关闭 ${res?.count ?? 0} 笔超时未支付订单`)
       queryClient.invalidateQueries({ queryKey: ['orders-list'] })
     },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '关闭超时订单失败')
-    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '关闭超时订单失败'),
   })
 
-  // 清理过期订单 Mutation
   const deleteExpiredMutation = useMutation({
     mutationFn: () => orderApi.deleteExpired(),
     onSuccess: (res) => {
       toast.success(`已删除 ${res?.count ?? 0} 笔过期/关闭订单`)
       queryClient.invalidateQueries({ queryKey: ['orders-list'] })
     },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '清理过期订单失败')
-    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '清理过期订单失败'),
   })
 
   const totalPages = Math.ceil((data?.total || 0) / limit) || 1
+  const filters = [
+    { label: '全部状态', value: undefined },
+    { label: '等待支付', value: 0 },
+    { label: '已支付', value: 1 },
+    { label: '通知失败', value: 2 },
+    { label: '已关闭', value: -1 },
+  ]
 
   return (
-    <div className="space-y-6">
-      {/* 顶部操作与筛选 */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-card/60 border border-border/60 p-4 rounded-3xl backdrop-blur-xs">
-        {/* 状态过滤选项 */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {[
-            { label: '全部状态', value: undefined },
-            { label: '等待支付', value: 0 },
-            { label: '已支付', value: 1 },
-            { label: '通知失败', value: 2 },
-            { label: '已关闭', value: -1 },
-          ].map((item) => (
+    <div className="page-stack">
+      <Card className="overflow-hidden p-0">
+        <CardHeader className="flex-col gap-4 space-y-0 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="section-icon"><ReceiptText className="size-[18px]" /></div>
+            <div>
+              <CardTitle>订单列表</CardTitle>
+              <p className="mt-1 text-[13px] text-muted-foreground">共 {data?.total ?? 0} 笔交易记录</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => closeExpiredMutation.mutate()}
+              disabled={closeExpiredMutation.isPending}
+            >
+              <AlertTriangle className="size-3.5 text-amber-500" />关闭超时
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => deleteExpiredMutation.mutate()}
+              disabled={deleteExpiredMutation.isPending}
+              className="text-destructive hover:border-destructive/20 hover:bg-destructive/10 hover:text-destructive"
+            >
+              <Trash2 className="size-3.5" />清理过期
+            </Button>
+          </div>
+        </CardHeader>
+
+        <div className="flex flex-wrap items-center gap-1 border-y border-border/60 bg-[var(--surface-2)] px-4 py-3">
+          {filters.map((item) => (
             <button
               key={String(item.value)}
+              type="button"
               onClick={() => {
                 setStateFilter(item.value)
                 setPage(1)
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
+              className={`rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
                 stateFilter === item.value
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'text-muted-foreground hover:bg-muted'
+                  ? 'bg-card text-primary shadow-sm ring-1 ring-border/70'
+                  : 'text-muted-foreground hover:bg-card/70 hover:text-foreground'
               }`}
             >
               {item.label}
@@ -107,155 +125,125 @@ export const OrdersView: React.FC = () => {
           ))}
         </div>
 
-        {/* 批量处理按钮 */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => closeExpiredMutation.mutate()}
-            disabled={closeExpiredMutation.isPending}
-            className="text-xs"
-          >
-            <AlertTriangle className="size-3.5 text-amber-500" />
-            关闭超时
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => deleteExpiredMutation.mutate()}
-            disabled={deleteExpiredMutation.isPending}
-            className="text-xs text-destructive hover:bg-destructive/10"
-          >
-            <Trash2 className="size-3.5" />
-            清理过期
-          </Button>
-        </div>
-      </div>
-
-      {/* 订单表格卡片 */}
-      <Card className="p-6">
-        <CardHeader className="p-0 pb-4 flex flex-row items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-2xl bg-primary/10 text-primary">
-              <ReceiptText className="size-4" />
-            </div>
-            <div>
-              <CardTitle className="text-base">订单列表</CardTitle>
-              <p className="text-xs text-muted-foreground mt-0.5">共 {data?.total ?? 0} 笔交易记录</p>
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>商户单号 / 系统单号</TableHead>
-                <TableHead>支付渠道</TableHead>
-                <TableHead>标价 / 实付</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>创建时间</TableHead>
-                <TableHead className="text-right">操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center py-10 text-muted-foreground">
-                    数据加载中...
-                  </TableCell>
-                </TableRow>
-              ) : data?.items && data.items.length > 0 ? (
-                data.items.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell>
-                      <div className="flex flex-col gap-0.5">
-                        <div className="font-semibold text-xs text-foreground flex items-center gap-1">
-                          <span>{row.pay_id}</span>
-                          <CopyButton text={row.pay_id} label="商户单号" />
+        <CardContent className="p-4 sm:p-5">
+          {isLoading ? (
+            <EmptyState icon={ReceiptText} title="正在加载订单" description="请稍候，正在同步最新交易记录" />
+          ) : !data?.items?.length ? (
+            <EmptyState icon={ReceiptText} title="暂无匹配的订单" description="调整状态筛选，或发起一笔测试订单后再来看看" />
+          ) : (
+            <>
+              <Table wrapperClassName="hidden md:block">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>商户单号 / 系统单号</TableHead>
+                    <TableHead>支付渠道</TableHead>
+                    <TableHead>标价 / 实付</TableHead>
+                    <TableHead>状态</TableHead>
+                    <TableHead>创建时间</TableHead>
+                    <TableHead className="text-right">操作</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.items.map((row) => (
+                    <TableRow key={row.id}>
+                      <TableCell>
+                        <div className="flex min-w-44 flex-col gap-1">
+                          <div className="flex items-center gap-1 font-mono text-sm font-semibold text-foreground">
+                            <span>{row.pay_id}</span><CopyButton text={row.pay_id} label="商户单号" />
+                          </div>
+                          <span className="font-mono text-sm text-muted-foreground">{row.order_id}</span>
                         </div>
-                        <span className="text-[11px] text-muted-foreground font-mono">{row.order_id}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-medium ${
-                        row.type === 1 ? 'bg-emerald-500/10 text-emerald-600' : 'bg-blue-500/10 text-blue-600'
-                      }`}>
-                        {row.type === 1 ? '微信支付' : '支付宝'}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-xs text-primary">¥ {row.really_price}</span>
-                        <span className="text-[11px] text-muted-foreground line-through">¥ {row.price}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge state={row.state} stateText={row.state_text} />
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground font-mono">
-                      {row.create_time}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {row.state !== 1 && (
+                      </TableCell>
+                      <TableCell>
+                        <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
+                          row.type === 1 ? 'bg-emerald-500/10 text-emerald-600' : 'bg-blue-500/10 text-blue-600'
+                        }`}>
+                          {row.type === 1 ? '微信支付' : '支付宝'}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col gap-0.5" data-numeric="true">
+                          <span className="text-sm font-semibold text-primary">¥ {row.really_price}</span>
+                          <span className="text-[13px] text-muted-foreground line-through">¥ {row.price}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell><StatusBadge state={row.state} stateText={row.state_text} /></TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-sm text-foreground">{row.create_time}</TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          {row.state !== 1 && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => reissueMutation.mutate(row.id)}
+                              disabled={reissueMutation.isPending}
+                              className="text-primary"
+                            >
+                              <RotateCcw className="size-3.5" />补单
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => reissueMutation.mutate(row.id)}
-                            disabled={reissueMutation.isPending}
-                            className="h-8 px-2.5 text-xs text-primary hover:bg-primary/10"
+                            onClick={() => deleteMutation.mutate(row.id)}
+                            disabled={deleteMutation.isPending}
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            aria-label={`删除订单 ${row.pay_id}`}
                           >
-                            <RotateCcw className="size-3" />
-                            补单
+                            <Trash2 className="size-3.5" />
                           </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => deleteMutation.mutate(row.id)}
-                          disabled={deleteMutation.isPending}
-                          className="h-8 px-2.5 text-xs text-destructive hover:bg-destructive/10"
-                        >
-                          <Trash2 className="size-3" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center py-12 text-muted-foreground text-xs">
-                    暂无匹配的订单记录
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
 
-          {/* 分页控制栏 */}
-          <div className="flex items-center justify-between mt-4 px-1">
-            <span className="text-xs text-muted-foreground">
-              第 {page} / {totalPages} 页
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page <= 1}
-                className="h-8 px-2.5 rounded-xl"
-              >
-                <ChevronLeft className="size-4" />
+              <div className="m-cards md:hidden">
+                {data.items.map((row) => (
+                  <article className="m-card" key={row.id}>
+                    <div className="m-card-top">
+                      <div className="m-card-title font-mono">{row.pay_id}</div>
+                      <StatusBadge state={row.state} stateText={row.state_text} />
+                    </div>
+                    <div className="m-card-meta">
+                      <div className="m-card-row"><span>系统单号</span><span className="font-mono">{row.order_id}</span></div>
+                      <div className="m-card-row"><span>支付渠道</span><span>{row.type === 1 ? '微信支付' : '支付宝'}</span></div>
+                      <div className="m-card-row"><span>实付金额</span><span className="text-primary" data-numeric="true">¥ {row.really_price}</span></div>
+                      <div className="m-card-row"><span>订单标价</span><span data-numeric="true">¥ {row.price}</span></div>
+                      <div className="m-card-row"><span>创建时间</span><span className="font-mono">{row.create_time}</span></div>
+                    </div>
+                    <div className="m-card-actions">
+                      <CopyButton text={row.pay_id} label="商户单号" />
+                      {row.state !== 1 && (
+                        <Button variant="ghost" size="sm" onClick={() => reissueMutation.mutate(row.id)} disabled={reissueMutation.isPending}>
+                          <RotateCcw className="size-3.5" />补单
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => deleteMutation.mutate(row.id)}
+                        disabled={deleteMutation.isPending}
+                        className="ml-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        <Trash2 className="size-3.5" />删除
+                      </Button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="mt-4 flex items-center justify-between border-t border-border/55 pt-4">
+            <span className="text-[13px] text-muted-foreground">第 {page} / {totalPages} 页</span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} aria-label="上一页">
+                <ChevronLeft className="size-4" /><span className="hidden sm:inline">上一页</span>
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page >= totalPages}
-                className="h-8 px-2.5 rounded-xl"
-              >
-                <ChevronRight className="size-4" />
+              <Button variant="outline" size="sm" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} aria-label="下一页">
+                <span className="hidden sm:inline">下一页</span><ChevronRight className="size-4" />
               </Button>
             </div>
           </div>

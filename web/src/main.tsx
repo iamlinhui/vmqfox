@@ -37,9 +37,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         position="top-right"
         richColors
         closeButton
-        theme="system"
+        theme="light"
         toastOptions={{
-          className: 'rounded-2xl border border-border/80 shadow-lg text-xs font-medium',
+          className: 'rounded-xl border-border/70 text-sm font-medium shadow-[0_8px_24px_-6px_rgba(15,23,42,0.16)]',
         }}
       />
     </QueryClientProvider>
