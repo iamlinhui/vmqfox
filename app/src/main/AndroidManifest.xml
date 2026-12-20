@@ -64,8 +64,13 @@
             </intent-filter>
         </service>
 
-        <service 
+        <service
             android:name="com.vone.vmq.ForegroundServer"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name="com.vone.vmq.HeartbeatService"
+            android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <activity

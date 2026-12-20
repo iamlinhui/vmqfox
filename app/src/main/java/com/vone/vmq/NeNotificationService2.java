@@ -41,7 +41,6 @@ public class NeNotificationService2 extends NotificationListenerService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String host = "";
     private String key = "";
-    private Thread newThread = null;
     private PowerManager.WakeLock mWakeLock = null;
     public static boolean isRunning;
 
@@ -78,62 +77,7 @@ public class NeNotificationService2 extends NotificationListenerService {
         });
     }
 
-    //心跳进程
-    public void initAppHeart() {
-        Log.d(TAG, "开始启动心跳线程");
-        newThread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                Log.d(TAG, "心跳线程启动！");
-                while (isRunning && newThread == Thread.currentThread()) {
-                    SharedPreferences read = getSharedPreferences("vone", MODE_PRIVATE);
-                    host = read.getString("host", "");
-                    key = read.getString("key", "");
-
-                    //这里写入子线程需要做的工作
-                    String t = MonitorSign.timestamp();
-                    String sign = MonitorSign.heartbeat(t, key);
-
-                    final String url = "http://" + host + "/api/monitor/heart?t=" + t + "&sign=" + sign;
-                    Request request = new Request.Builder().url(url).method("GET", null).build();
-                    Call call = Utils.getOkHttpClient().newCall(request);
-                    call.enqueue(new Callback() {
-                        @Override
-                        public void onFailure(Call call, IOException e) {
-                            Log.w(TAG, "心跳请求失败: " + e.getMessage());
-                            foregroundHeart(url, 0L);
-                        }
-
-                        // HTTP 200 仍可能包含业务错误；必须同步校验 PHP 兼容 envelope 的 code。
-                        @Override
-                        public void onResponse(Call call, Response response) throws IOException {
-                            try {
-                                MonitorResponse result = MonitorResponse.from(response);
-                                Log.d(TAG, "心跳服务结果: " + result.summary());
-                                if (!result.isSuccessful()) {
-                                    Log.w(TAG, "心跳未被服务端接受，触发前台重试");
-                                    foregroundHeart(url, result.foregroundRetryDelayMillis(0L));
-                                } else {
-                                    Log.d(TAG, "心跳服务请求成功");
-                                }
-                            } catch (Exception e) {
-                                Log.e(TAG, "心跳服务解析异常: " + e.getMessage(), e);
-                                foregroundHeart(url, 0L);
-                            } finally {
-                                response.close();
-                            }
-                        }
-                    });
-                    try {
-                        Thread.sleep(30 * 1000);
-                    } catch (InterruptedException e) {
-                        e.printStackTrace();
-                    }
-                }
-            }
-        });
-        newThread.start(); //启动线程
-    }
+    // 心跳由独立前台服务维护，避免锁屏或监听重连时线程被挂起。
 
     /**
      * 增强的通知处理方法 - 适配Android 14+的通知变化
@@ -179,8 +123,8 @@ public class NeNotificationService2 extends NotificationListenerService {
             checkAndroid14Compatibility();
         }
         
-        //开启心跳线程
-        initAppHeart();
+        // 开启独立前台心跳服务。
+        HeartbeatService.start(this);
 
         handler.post(new Runnable() {
             public void run() {
@@ -196,10 +140,7 @@ public class NeNotificationService2 extends NotificationListenerService {
     public void onListenerDisconnected() {
         super.onListenerDisconnected();
         isRunning = false;
-        if (newThread != null) {
-            newThread.interrupt();
-        }
-        newThread = null;
+        // 心跳服务独立运行，监听服务重连不应使监控端离线。
     }
 
     private void writeNotifyToFile(StatusBarNotification sbn) {
@@ -244,7 +185,7 @@ public class NeNotificationService2 extends NotificationListenerService {
         String priceText = MonitorSign.priceText(price);
 
         String sign = MonitorSign.push(typeText, priceText, t, key);
-        final String url = "http://" + host + "/api/monitor/push?t=" + t + "&type=" + typeText + "&price=" + priceText + "&sign=" + sign;
+        final String url = MonitorEndpoint.push(host, typeText, priceText, t, sign);
 
         // 签名属于短期 bearer 凭据，日志只保留脱敏后的请求路径。
         sendBroadcastLog("准备推送订单: " + Utils.redactMonitorUrl(url));
@@ -277,28 +218,6 @@ public class NeNotificationService2 extends NotificationListenerService {
                 }
             }
         });
-    }
-
-    private void foregroundHeart(String url, long retryAfterMillis) {
-        final Context context = NeNotificationService2.this;
-        if (isRunning) {
-            final JSONObject extraJson = new JSONObject();
-            try {
-                extraJson.put("url", url);
-                extraJson.put("show", false);
-                extraJson.put("retry_after_millis", retryAfterMillis);
-            } catch (JSONException jsonException) {
-                Log.w(TAG, "编码心跳前台重试参数失败", jsonException);
-            }
-            handler.post(new Runnable() {
-                @Override
-                public void run() {
-                    enterForeground(context,
-                            context.getString(R.string.app_name),
-                            context.getString(R.string.app_is_heart), extraJson.toString());
-                }
-            });
-        }
     }
 
     /**

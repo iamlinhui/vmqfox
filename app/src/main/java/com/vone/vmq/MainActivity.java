@@ -93,6 +93,8 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // 动态颜色必须在 Activity 创建前应用，不能在 super.onCreate() 后重复叠加主题。
+        ThemeUtils.applyThemeToActivity(this);
         super.onCreate(savedInstanceState);
         
         // 初始化性能监控
@@ -113,9 +115,8 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
             );
         }
         
-        // 应用Material You主题到Activity
-        ThemeUtils.applyThemeToActivity(this);
-        
+        // 主题已在 super.onCreate() 前应用。
+
         // 启动画面诊断和错误处理
         initializeSplashScreenDiagnostics();
         
@@ -142,8 +143,10 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
             edtKey.setText(key);
         }
         isOk = !TextUtils.isEmpty(host) && !TextUtils.isEmpty(key);
+        if (isOk) {
+            HeartbeatService.start(this);
+        }
 
-        // 绑定输入监听器，实现编辑框实时保存
         TextWatcher realtimeSaver = new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -219,16 +222,10 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
 
         String inputHost = edtHost.getText() != null ? edtHost.getText().toString().trim() : "";
         String inputKey = edtKey.getText() != null ? edtKey.getText().toString().trim() : "";
+        boolean wasConfigured = isOk;
 
-        // 容错：自动过滤用户不小心输入的 http:// 或 https:// 前缀及末尾斜杠
-        if (inputHost.startsWith("http://")) {
-            inputHost = inputHost.substring(7);
-        } else if (inputHost.startsWith("https://")) {
-            inputHost = inputHost.substring(8);
-        }
-        if (inputHost.endsWith("/")) {
-            inputHost = inputHost.substring(0, inputHost.length() - 1);
-        }
+        // 保留用户显式选择的 HTTP/HTTPS 协议，并移除末尾斜杠。
+        inputHost = MonitorEndpoint.normalizeHost(inputHost);
 
         host = inputHost;
         key = inputKey;
@@ -238,6 +235,9 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
         editor.putString("host", host);
         editor.putString("key", key);
         editor.apply();
+        if (!wasConfigured && isOk) {
+            HeartbeatService.start(this);
+        }
     }
 
     /**
@@ -338,8 +338,8 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
             return;
         }
 
-        String[] tmp = scanResult.split("/");
-        if (tmp.length != 2) {
+        String[] tmp = MonitorEndpoint.parseConfiguration(scanResult);
+        if (tmp == null) {
             Toast.makeText(MainActivity.this, "二维码错误，请您扫描网站上显示的二维码!", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -348,7 +348,7 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
         String sign = MonitorSign.heartbeat(t, tmp[1]);
 
         Request request = new Request.Builder()
-            .url("http://" + tmp[0] + "/api/monitor/heart?t=" + t + "&sign=" + sign)
+            .url(MonitorEndpoint.heartbeat(tmp[0], t, sign))
             .method("GET", null)
             .build();
         
@@ -609,8 +609,8 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
                     return;
                 }
                 
-                String[] tmp = scanResult.split("/");
-                if (tmp.length != 2) {
+                String[] tmp = MonitorEndpoint.parseConfiguration(scanResult);
+                if (tmp == null) {
                     Toast.makeText(MainActivity.this, "数据错误，请您输入网站上显示的配置数据!", Toast.LENGTH_SHORT).show();
                     return;
                 }
@@ -618,7 +618,7 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
                 String t = MonitorSign.timestamp();
                 String sign = MonitorSign.heartbeat(t, tmp[1]);
 
-                Request request = new Request.Builder().url("http://" + tmp[0] + "/api/monitor/heart?t=" + t + "&sign=" + sign).method("GET", null).build();
+                Request request = new Request.Builder().url(MonitorEndpoint.heartbeat(tmp[0], t, sign)).method("GET", null).build();
                 Call call = Utils.getOkHttpClient().newCall(request);
                 call.enqueue(new Callback() {
                     @Override
@@ -671,7 +671,7 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
         String t = MonitorSign.timestamp();
         String sign = MonitorSign.heartbeat(t, key);
 
-        Request request = new Request.Builder().url("http://" + host + "/api/monitor/heart?t=" + t + "&sign=" + sign).method("GET", null).build();
+        Request request = new Request.Builder().url(MonitorEndpoint.heartbeat(host, t, sign)).method("GET", null).build();
         Call call = Utils.getOkHttpClient().newCall(request);
         call.enqueue(new Callback() {
             @Override
@@ -786,15 +786,11 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
                     if (which != currentThemeMode) {
-                        // 应用新的主题模式
                         ThemeUtils.setThemeMode(MainActivity.this, which);
-                        
-                        // 显示提示信息
+
+                        // setDefaultNightMode 会自动触发重建，不能再次 recreate()。
                         String themeName = themeOptions[which];
                         Toast.makeText(MainActivity.this, "已切换到" + themeName, Toast.LENGTH_SHORT).show();
-                        
-                        // 重新创建Activity以应用主题变化
-                        recreate();
                     }
                     dialog.dismiss();
                 }
@@ -1069,8 +1065,8 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
             Bundle bundle = data.getExtras();
             String scanResult = bundle.getString(Constant.INTENT_EXTRA_KEY_QR_SCAN);
 
-            String[] tmp = scanResult.split("/");
-            if (tmp.length != 2) {
+            String[] tmp = MonitorEndpoint.parseConfiguration(scanResult);
+            if (tmp == null) {
                 Toast.makeText(MainActivity.this, "二维码错误，请您扫描网站上显示的二维码!", Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -1078,7 +1074,7 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
             String t = MonitorSign.timestamp();
             String sign = MonitorSign.heartbeat(t, tmp[1]);
 
-            Request request = new Request.Builder().url("http://" + tmp[0] + "/api/monitor/heart?t=" + t + "&sign=" + sign).method("GET", null).build();
+            Request request = new Request.Builder().url(MonitorEndpoint.heartbeat(tmp[0], t, sign)).method("GET", null).build();
             Call call = Utils.getOkHttpClient().newCall(request);
             call.enqueue(new Callback() {
                 @Override
@@ -1153,20 +1149,13 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
     // 实现ThemeChangeListener接口
     @Override
     public void onThemeChanged(android.content.res.Configuration newConfig) {
-        // 当系统主题发生变化时，重新应用主题
-        ThemeUtils.applyThemeToActivity(this);
-        
-        // 可以在这里添加其他主题变化时的处理逻辑
-        Log.d(TAG, "主题已变化，重新应用主题设置");
+        // 配置变化会重建 Activity；不要在现有 Activity 上再次叠加动态主题。
+        Log.d(TAG, "系统主题配置已变化");
     }
 
     @Override
     public void onDynamicColorChanged(boolean enabled) {
-        // 当动态颜色设置发生变化时的处理
         Log.d(TAG, "动态颜色设置已变化: " + enabled);
-        
-        // 重新应用主题
-        ThemeUtils.applyThemeToActivity(this);
     }
 
     @Override

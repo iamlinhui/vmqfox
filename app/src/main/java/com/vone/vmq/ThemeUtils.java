@@ -37,12 +37,10 @@ public class ThemeUtils {
         int themeMode = getSavedThemeMode(context);
         applyThemeMode(themeMode);
         
-        // 检查并应用动态颜色
+        // 动态颜色必须由各 Activity 在 super.onCreate() 前应用一次。
+        // 在 Application 注册全局回调后再对 MainActivity 重复应用，主题重建时可能出现双重 ThemeOverlay。
         if (isDynamicColorSupported() && isDynamicColorEnabled(context)) {
-            Log.d(TAG, "应用动态颜色主题");
-            DynamicColors.applyToActivitiesIfAvailable(
-                (android.app.Application) context.getApplicationContext()
-            );
+            Log.d(TAG, "动态颜色将在 Activity 创建前应用");
         } else {
             Log.d(TAG, "使用静态颜色主题");
         }

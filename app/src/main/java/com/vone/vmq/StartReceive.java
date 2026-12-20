@@ -8,8 +8,6 @@ import android.content.Intent;
 import android.os.PowerManager;
 import android.util.Log;
 
-import com.vone.qrcode.R;
-
 /**
  * Created by user68 on 2018/7/30.
  * <p>
@@ -30,9 +28,7 @@ public class StartReceive extends BroadcastReceiver {
                 isBootCompleted = true;
                 Utils.sendBatteryNotify(context);
             }
-            NeNotificationService2.enterForeground(context,
-                    context.getString(R.string.app_name),
-                    context.getString(R.string.app_is_start), "");
+            HeartbeatService.start(context);
         }
         if (START_SETTING_ACTIVITY_ACTION.equals(intent.getAction())) {
             Log.d("StartReceive", "start");

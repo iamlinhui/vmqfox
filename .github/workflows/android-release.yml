@@ -54,8 +54,17 @@ jobs:
           KEY_PASSWORD=${KEYSTORE_PASSWORD}
           EOF
 
-      - name: Build release APK
-        run: ./gradlew --no-daemon assembleRelease
+      - name: Test and build release APK
+        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+
+      - name: Verify APK v1 and v2 signatures
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee apk-signature.txt
+          grep -F 'Verified using v1 scheme (JAR signing): true' apk-signature.txt
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' apk-signature.txt
 
       # 产物路径固定为 app-release.apk，与历史 Release 资产同名，
       # overwrite_files 允许修订同一 tag 时直接替换旧包。

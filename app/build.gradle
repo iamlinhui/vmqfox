@@ -8,9 +8,8 @@ android {
         applicationId "com.vone.qrcode"
         minSdk 23
         targetSdk 34
-        versionCode 3
-        // 3.1 为首个正式签名版本（测试钥已弃用，老测试用户需卸载重装）
-        versionName "3.1"
+        versionCode 4
+        versionName "3.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
     
@@ -29,6 +28,8 @@ android {
             storePassword properties.getProperty("KEY_PASSWORD") //密码
             keyAlias properties.getProperty("STORE_ALIAS")
             keyPassword properties.getProperty("KEY_PASSWORD")  //密码
+            v1SigningEnabled true
+            v2SigningEnabled true
         }
     }
     buildTypes {
@@ -79,4 +80,5 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.mockito:mockito-core:5.7.0'
     testImplementation 'org.robolectric:robolectric:4.11.1'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
 }
