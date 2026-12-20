@@ -46,10 +46,11 @@ export const MonitorView: React.FC = () => {
     StatusIcon = XCircle
   }
 
-  // App 按 `/` 切分配置码，格式必须保持为 host[:port]/key。
-  const host = window.location.host
+  // 配置码携带当前页面协议。新版 App 按最后一个 `/` 分隔主机与密钥，
+  // 因此 https://pay.example.com/key 与旧的 host:port/key 均可解析。
+  const origin = window.location.origin
   const key = settingsData?.key || ''
-  const configString = key ? `${host}/${key}` : ''
+  const configString = key ? `${origin}/${key}` : ''
 
   return (
     <div className="page-stack">
@@ -141,7 +142,7 @@ export const MonitorView: React.FC = () => {
                 ))}
               </ol>
               <div className="mt-4 border-t border-border/60 pt-3 text-xs leading-5 text-muted-foreground">
-                配置格式为 <span className="font-mono text-foreground">主机[:端口]/通讯密钥</span>。本机调试请使用局域网 IP，不要使用 localhost。
+                配置格式为 <span className="font-mono text-foreground">http(s)://主机[:端口]/通讯密钥</span>。本机调试请使用局域网 IP，不要使用 localhost；新版监控端会根据二维码中的协议使用 HTTP 或 HTTPS。
               </div>
             </div>
 

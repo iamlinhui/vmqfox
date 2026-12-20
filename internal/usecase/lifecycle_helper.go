@@ -10,6 +10,15 @@ import (
 
 const batchExpireSize = 100
 
+// paymentArrivalGracePeriod 为支付渠道回调、手机通知及网络抖动保留迟到到账窗口。
+// 公开查询在名义有效期结束后进入支付结果确认状态，但内部订单与金额锁在宽限期内保持 pending，
+// 防止用户临近到期付款后订单被提前关闭、金额又被分配给新订单。
+const paymentArrivalGracePeriod = 2 * time.Minute
+
+func paymentExpiryCutoff(now time.Time, minutes int) time.Time {
+	return now.Add(-time.Duration(minutes)*time.Minute - paymentArrivalGracePeriod)
+}
+
 // closeExpiredBatch 在已开启的事务内关闭一批过期 pending 订单。
 // 它只承担状态机推进与价格锁释放，cutoff 临界点与执行时间 now 由调用方决定，
 // 使 OrderService.ExpireOrders 与 LifecycleService.closeExpiredOrders 共享同一套超时状态转换规则。

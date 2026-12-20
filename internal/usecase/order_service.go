@@ -561,9 +561,10 @@ func checkResult(value order.Order, minutes int, now time.Time) CheckOrderResult
 	default:
 		result.RemainingSeconds = remainingSeconds(value.CreatedAt, minutes, now)
 		if order.IsExpired(value.State, value.CreatedAt, time.Duration(minutes)*time.Minute, now) {
-			result.State = order.StatusClosed
+			// 名义到期后的短宽限内保持 pending，让收银台继续轮询迟到到账；
+			// 生命周期任务在宽限结束后才会持久化关闭并释放金额锁。
 			result.RemainingSeconds = 0
-			result.Message = "订单已过期"
+			result.Message = "订单已到期，等待支付结果确认"
 		} else {
 			result.Message = "订单未支付"
 		}
@@ -652,7 +653,7 @@ func (s *OrderService) DeleteExpired(ctx context.Context) (int64, error) {
 		if err != nil && !errors.Is(err, port.ErrNotFound) {
 			return wrap(CodeDependency, "读取订单超时设置失败", err)
 		}
-		cutoff := now.Add(-time.Duration(closeMinutes(rawCloseMinutes)) * time.Minute)
+		cutoff := paymentExpiryCutoff(now, closeMinutes(rawCloseMinutes))
 
 		expiredPending, err := s.orders.FindExpiredPendingForUpdate(txCtx, cutoff, 1000)
 		if err != nil {
@@ -682,7 +683,7 @@ func (s *OrderService) ExpireOrders(ctx context.Context) (int, error) {
 		if err != nil && !errors.Is(err, port.ErrNotFound) {
 			return wrap(CodeDependency, "读取订单超时设置失败", err)
 		}
-		cutoff := now.Add(-time.Duration(closeMinutes(rawCloseMinutes)) * time.Minute)
+		cutoff := paymentExpiryCutoff(now, closeMinutes(rawCloseMinutes))
 		c, err := closeExpiredBatch(txCtx, s.orders, s.priceLocks, cutoff, now)
 		closed = c
 		return err

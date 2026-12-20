@@ -90,7 +90,7 @@ func (s *LifecycleService) closeExpiredOrders(ctx context.Context, now time.Time
 		if err != nil && !errors.Is(err, port.ErrNotFound) {
 			return wrap(CodeDependency, "读取订单超时设置失败", err)
 		}
-		cutoff := now.Add(-time.Duration(closeMinutes(rawCloseMinutes)) * time.Minute)
+		cutoff := paymentExpiryCutoff(now, closeMinutes(rawCloseMinutes))
 		c, err := closeExpiredBatch(txCtx, s.orders, s.priceLocks, cutoff, now)
 		closed = c
 		return err

@@ -32,6 +32,7 @@ type DeliveryStats struct {
 	Claimed   int
 	Delivered int
 	Failed    int
+	LastError string
 }
 
 func NewNotificationService(deps NotificationServiceDeps) (*NotificationService, error) {
@@ -71,6 +72,7 @@ func (s *NotificationService) DeliverNext(ctx context.Context, leaseDuration tim
 			return stats, err
 		}
 		stats.Failed++
+		stats.LastError = reason
 	}
 	return stats, nil
 }
@@ -139,8 +141,9 @@ func (s *NotificationService) settleFailed(ctx context.Context, message port.Out
 		value, err := s.orders.FindByOrderIDForUpdate(txCtx, message.AggregateID)
 		if err != nil {
 			if errors.Is(err, port.ErrNotFound) {
-				// 关联订单已被删除，将孤立消息标记为已结束，避免无限重试刷屏
-				return s.outbox.MarkDelivered(txCtx, message.ID, message.LeaseToken, now)
+				// 通知载荷已包含完整签名参数。订单被清理不代表商户已收到款项通知，
+				// 失败任务仍须按租约结算并继续重试，不能将未送达消息静默标记完成。
+				return s.outbox.MarkFailed(txCtx, message.ID, message.LeaseToken, attempts, nextAttemptAt, reason)
 			}
 			return wrap(CodeDependency, "查询通知订单失败", err)
 		}

@@ -73,7 +73,7 @@ func (w *NotificationWorker) runBatch(ctx context.Context) {
 			return
 		}
 		if stats.Failed > 0 {
-			w.logger.Printf("通知任务本次投递失败，已安排重试")
+			w.logger.Printf("通知任务本次投递失败，已安排重试: %s", stats.LastError)
 		}
 	}
 }

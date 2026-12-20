@@ -128,8 +128,10 @@ export const PaymentView: React.FC<PaymentViewProps> = ({ publicToken }) => {
 
               <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-[var(--surface-2)] px-3.5 py-2 text-[13px] text-muted-foreground">
                 <Clock className="size-4 text-primary" />
-                <span>支付剩余时间</span>
-                <span className="font-mono font-bold tabular-nums text-foreground">{String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</span>
+                <span>{remaining === 0 ? '等待支付结果确认' : '支付剩余时间'}</span>
+                {remaining !== 0 && (
+                  <span className="font-mono font-bold tabular-nums text-foreground">{String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</span>
+                )}
               </div>
             </div>
           </div>
