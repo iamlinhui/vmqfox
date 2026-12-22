@@ -27,6 +27,17 @@ public class MonitorEndpointTest {
     }
 
     @Test
+    public void websocketSchemeAndEncodedEventId() {
+        assertEquals("wss://pay.example.com/api/monitor/ws",
+                MonitorEndpoint.websocket("https://pay.example.com/"));
+        assertEquals("ws://192.168.1.10/api/monitor/ws",
+                MonitorEndpoint.websocket("192.168.1.10"));
+        assertEquals("https://pay.example.com/api/monitor/push?t=123&type=1&price=1.00"
+                        + "&eventId=id%2B1&sign=abc",
+                MonitorEndpoint.push("https://pay.example.com", "1", "1.00", "123", "abc", "id+1"));
+    }
+
+    @Test
     public void configurationWithHttpsParsesAtLastSlash() {
         assertArrayEquals(new String[]{"https://pay.example.com", "secret"},
                 MonitorEndpoint.parseConfiguration("https://pay.example.com/secret"));

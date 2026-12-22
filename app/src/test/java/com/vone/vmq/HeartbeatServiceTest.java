@@ -58,6 +58,8 @@ public class HeartbeatServiceTest {
 
     @Test
     public void heartbeatRepeatsAfterThirtySecondsAndReleasesWakeLock() throws Exception {
+        // HTTP-only fixture: WS upgrade is rejected, heartbeat falls back to HTTP.
+        server.enqueue(new MockResponse().setResponseCode(404));
         controller = Robolectric.buildService(HeartbeatService.class).create().startCommand(0, 0);
         ShadowLooper mainLooper = shadowOf(Looper.getMainLooper());
         mainLooper.idle();
@@ -65,18 +67,29 @@ public class HeartbeatServiceTest {
         PowerManager.WakeLock wakeLock = ShadowPowerManager.getLatestWakeLock();
         assertNotNull(wakeLock);
         assertTrue(wakeLock.isHeld());
-        assertNotNull("服务启动后应立即发送心跳", server.takeRequest(5, TimeUnit.SECONDS));
+        assertNotNull("服务启动后应立即发送心跳", takeHeartbeat());
 
         awaitNextHeartbeatScheduled(mainLooper);
         mainLooper.idleFor(29, TimeUnit.SECONDS);
-        assertTrue("29秒时不应提前发送下一次心跳", server.takeRequest(100, TimeUnit.MILLISECONDS) == null);
+        okhttp3.mockwebserver.RecordedRequest extra = server.takeRequest(100, TimeUnit.MILLISECONDS);
+        assertTrue("29秒时不应提前发送下一次 HTTP 心跳", extra == null
+                || !extra.getPath().startsWith("/api/monitor/heart"));
 
         mainLooper.idleFor(1, TimeUnit.SECONDS);
-        assertNotNull("30秒时应发送下一次心跳", server.takeRequest(5, TimeUnit.SECONDS));
+        assertNotNull("30秒时应发送下一次心跳", takeHeartbeat());
 
         controller.destroy();
         controller = null;
         assertFalse(wakeLock.isHeld());
+    }
+
+    private okhttp3.mockwebserver.RecordedRequest takeHeartbeat() throws Exception {
+        long end = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < end) {
+            okhttp3.mockwebserver.RecordedRequest request = server.takeRequest(100, TimeUnit.MILLISECONDS);
+            if (request != null && request.getPath().startsWith("/api/monitor/heart")) return request;
+        }
+        return null;
     }
 
     private static void awaitNextHeartbeatScheduled(ShadowLooper mainLooper) {

@@ -29,6 +29,7 @@ public class StartReceive extends BroadcastReceiver {
                 Utils.sendBatteryNotify(context);
             }
             HeartbeatService.start(context);
+            MonitorTransport.get(context).start();
         }
         if (START_SETTING_ACTIVITY_ACTION.equals(intent.getAction())) {
             Log.d("StartReceive", "start");

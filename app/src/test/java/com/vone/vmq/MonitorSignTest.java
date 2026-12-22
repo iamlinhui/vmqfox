@@ -28,6 +28,17 @@ public class MonitorSignTest {
     }
 
     @Test
+    public void eventIdIsCoveredByPushSignatureAndLegacyRemainsUnchanged() {
+        String id = "123e4567-e89b-12d3-a456-426614174000";
+        String base = MonitorSign.push("1", "1.00", TIMESTAMP, id, KEY);
+        assertEquals(64, base.length());
+        assertTrue(base.matches("[0-9a-f]{64}"));
+        assertNotEquals(base, MonitorSign.push("1", "1.00", TIMESTAMP, KEY));
+        assertNotEquals(base, MonitorSign.push("1", "1.00", TIMESTAMP,
+                "123e4567-e89b-12d3-a456-426614174001", KEY));
+    }
+
+    @Test
     public void signIsLowercaseHexOfFixedLength() {
         String sign = MonitorSign.heartbeat(TIMESTAMP, KEY);
         assertEquals(64, sign.length());

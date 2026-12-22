@@ -1,5 +1,8 @@
 package com.vone.vmq;
 
+import java.io.UnsupportedEncodingException;
+import java.net.URLEncoder;
+
 /** 构造监控端 HTTP/HTTPS 接口地址，并解析“地址/密钥”配置。 */
 public final class MonitorEndpoint {
 
@@ -40,6 +43,29 @@ public final class MonitorEndpoint {
     public static String push(String host, String type, String price, String timestamp, String sign) {
         return normalizeHost(host) + "/api/monitor/push?t=" + timestamp
                 + "&type=" + type + "&price=" + price + "&sign=" + sign;
+    }
+
+    public static String push(String host, String type, String price, String timestamp, String sign, String eventId) {
+        return normalizeHost(host) + "/api/monitor/push?t=" + encode(timestamp)
+                + "&type=" + encode(type) + "&price=" + encode(price)
+                + "&eventId=" + encode(eventId) + "&sign=" + encode(sign);
+    }
+
+    public static String websocket(String host) {
+        String normalized = normalizeHost(host);
+        if (normalized.startsWith("https://")) {
+            return "wss://" + normalized.substring(8) + "/api/monitor/ws";
+        }
+        return normalized.startsWith("http://")
+                ? "ws://" + normalized.substring(7) + "/api/monitor/ws" : "";
+    }
+
+    private static String encode(String value) {
+        try {
+            return URLEncoder.encode(value, "UTF-8");
+        } catch (UnsupportedEncodingException impossible) {
+            throw new AssertionError(impossible);
+        }
     }
 
     /** 从最后一个斜杠分隔主机与密钥，因此支持 https://example.com/key。 */

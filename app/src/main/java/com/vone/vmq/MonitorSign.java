@@ -30,6 +30,12 @@ public final class MonitorSign {
         return hmacSha256Hex(key, "type=" + type + "&price=" + price + "&t=" + timestamp);
     }
 
+    /** v2 推送带稳定事件标识；旧重载留给旧协议调用方。 */
+    public static String push(String type, String price, String timestamp, String eventId, String key) {
+        return hmacSha256Hex(key, "type=" + type + "&price=" + price + "&t=" + timestamp
+                + "&eventId=" + eventId);
+    }
+
     public static String timestamp() {
         return String.valueOf(System.currentTimeMillis());
     }

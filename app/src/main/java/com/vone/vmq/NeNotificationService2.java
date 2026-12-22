@@ -125,6 +125,7 @@ public class NeNotificationService2 extends NotificationListenerService {
         
         // 开启独立前台心跳服务。
         HeartbeatService.start(this);
+        MonitorTransport.get(this).start();
 
         handler.post(new Runnable() {
             public void run() {
@@ -174,75 +175,17 @@ public class NeNotificationService2 extends NotificationListenerService {
      * 通知服务器收款到账
      */
     public void appPush(int type, double price) {
-        acquireWakeLock(getApplicationContext());
-        SharedPreferences read = getSharedPreferences("vone", MODE_PRIVATE);
-        host = read.getString("host", "");
-        key = read.getString("key", "");
-
-        String t = MonitorSign.timestamp();
-        String typeText = String.valueOf(type);
-        // 金额文本必须与参与签名的文本完全一致，否则服务端按查询参数重算出的签名不会相等
-        String priceText = MonitorSign.priceText(price);
-
-        String sign = MonitorSign.push(typeText, priceText, t, key);
-        final String url = MonitorEndpoint.push(host, typeText, priceText, t, sign);
-
-        // 签名属于短期 bearer 凭据，日志只保留脱敏后的请求路径。
-        sendBroadcastLog("准备推送订单: " + Utils.redactMonitorUrl(url));
-        Request request = new Request.Builder().url(url).get().build();
-        Call call = Utils.getOkHttpClient().newCall(request);
-        call.enqueue(new Callback() {
-            @Override
-            public void onFailure(Call call, IOException e) {
-                sendBroadcastLog("推送失败: " + e.getMessage());
-                foregroundPost(url, 0L);
-                releaseWakeLock();
-            }
-
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                try {
-                    MonitorResponse result = MonitorResponse.from(response);
-                    if (result.isSuccessful()) {
-                        sendBroadcastLog("推送成功，服务器结果: " + result.summary());
-                    } else {
-                        sendBroadcastLog("推送未被服务端接受: " + result.summary());
-                        foregroundPost(url, result.foregroundRetryDelayMillis(0L));
-                    }
-                } catch (Exception e) {
-                    sendBroadcastLog("推送响应解析失败: " + e.getMessage());
-                    foregroundPost(url, 0L);
-                } finally {
-                    response.close();
-                    releaseWakeLock();
-                }
-            }
-        });
+        appPush(type, price, null);
     }
 
-    /**
-     * 当通知失败的时候，进入前台服务按受控间隔重试。
-     */
-    private void foregroundPost(String url, long retryAfterMillis) {
-        final Context context = NeNotificationService2.this;
-        if (isRunning) {
-            final JSONObject extraJson = new JSONObject();
-            try {
-                extraJson.put("url", url);
-                extraJson.put("try_count", 5);
-                extraJson.put("retry_after_millis", retryAfterMillis);
-            } catch (JSONException jsonException) {
-                Log.w(TAG, "编码推送前台重试参数失败", jsonException);
-            }
-            handler.post(new Runnable() {
-                @Override
-                public void run() {
-                    enterForeground(context,
-                            context.getString(R.string.app_name),
-                            context.getString(R.string.app_is_post), extraJson.toString());
-                }
-            });
-        }
+    private void appPush(int type, double price, StatusBarNotification notification) {
+        // Android 可重复回调同一原始通知；key+postTime 不按金额聚合独立到账。
+        Bundle extras = notification == null ? null : notification.getNotification().extras;
+        String content = extras == null ? "" : String.valueOf(extras.getCharSequence(Notification.EXTRA_TEXT, ""));
+        String fingerprint = notification == null ? null : notification.getPackageName() + ":"
+                + notification.getKey() + ":" + notification.getPostTime() + ":" + type + ":"
+                + MonitorSign.priceText(price) + ":" + content.hashCode();
+        MonitorTransport.get(this).enqueue(String.valueOf(type), MonitorSign.priceText(price), fingerprint);
     }
 
     /**
@@ -442,9 +385,9 @@ public class NeNotificationService2 extends NotificationListenerService {
                 String content = _content.toString();
                 
                 if ("com.eg.android.AlipayGphone".equals(pkg)) {
-                    processAlipayNotification(title, content);
+                    processAlipayNotification(title, content, sbn);
                 } else if ("com.tencent.mm".equals(pkg) || "com.tencent.wework".equals(pkg)) {
-                    processWechatNotification(title, content);
+                    processWechatNotification(title, content, sbn);
                 } else if ("com.vone.qrcode".equals(pkg)) {
                     processTestNotification(content);
                 }
@@ -455,7 +398,7 @@ public class NeNotificationService2 extends NotificationListenerService {
     /**
      * 处理支付宝通知
      */
-    private void processAlipayNotification(String title, String content) {
+    private void processAlipayNotification(String title, String content, StatusBarNotification sbn) {
         if (!content.equals("")) {
             if (content.contains("通过扫码向你付款") || content.contains("成功收款")
                     || title.contains("通过扫码向你付款") || title.contains("成功收款")
@@ -489,7 +432,7 @@ public class NeNotificationService2 extends NotificationListenerService {
                     });
                     sendBroadcastLog("匹配成功：支付宝到账 " + money + "元");
                     try{
-                        appPush(2, Double.parseDouble(money));
+                        appPush(2, Double.parseDouble(money), sbn);
                     } catch (Exception e) {
                         Log.d(TAG, "app push 错误！！！");
                     }
@@ -507,7 +450,7 @@ public class NeNotificationService2 extends NotificationListenerService {
     /**
      * 处理微信通知
      */
-    private void processWechatNotification(String title, String content) {
+    private void processWechatNotification(String title, String content, StatusBarNotification sbn) {
         if (!content.equals("")) {
             // 微信 最新版 8.0.50 开始，对收款通知栏格式做了修改
             if (title.equals("微信") || title.equals("微信支付") || title.equals("微信收款助手") || title.equals("微信收款商业版")
@@ -533,7 +476,7 @@ public class NeNotificationService2 extends NotificationListenerService {
                     });
                     sendBroadcastLog("匹配成功：微信到账 " + money + "元");
                     try {
-                        appPush(1, Double.parseDouble(money));
+                        appPush(1, Double.parseDouble(money), sbn);
                     } catch (Exception e) {
                         Log.d(TAG, "app push 错误！！！");
                     }

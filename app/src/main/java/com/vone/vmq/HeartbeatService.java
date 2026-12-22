@@ -93,6 +93,8 @@ public class HeartbeatService extends Service {
             return START_NOT_STICKY;
         }
         scheduleHeartbeat(0L);
+        // START_STICKY 重建后恢复 WS 长连接与尚未 ACK 的本地队列。
+        MonitorTransport.get(this).start();
         return START_STICKY;
     }
 
@@ -112,6 +114,11 @@ public class HeartbeatService extends Service {
 
     private void sendHeartbeat() {
         if (!running) {
+            return;
+        }
+        // WS 心跳由长期连接负责；未连接时保留 HTTP 心跳兼容与在线状态。
+        if (MonitorTransport.get(this).isConnected()) {
+            scheduleHeartbeat(HEARTBEAT_INTERVAL_MILLIS);
             return;
         }
         SharedPreferences preferences = getSharedPreferences("vone", MODE_PRIVATE);

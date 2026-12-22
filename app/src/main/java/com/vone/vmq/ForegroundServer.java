@@ -102,14 +102,8 @@ public class ForegroundServer extends Service {
             if (jsonObject.optBoolean("show", true)) {
                 startLockActivity(this.getString(R.string.app_is_post));
             }
-            tryPushByUrl(
-                    url,
-                    jsonObject.optInt("try_count", 1),
-                    MonitorResponse.normalizeForegroundRetryDelayMillis(
-                            jsonObject.optLong("retry_after_millis", 0L),
-                            MIN_SHOW_TIME
-                    )
-            );
+            // Legacy signed URLs expire. Never replay one; the durable outbox owns all retries.
+            Log.w("ForegroundServer", "旧 URL 重试已禁用，请由持久队列发送");
         } catch (Exception e) {
             e.printStackTrace();
         }
