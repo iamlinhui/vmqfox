@@ -10,6 +10,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowLog;
 
 import java.lang.reflect.Field;
 import java.util.concurrent.TimeUnit;
@@ -31,6 +32,7 @@ public class MonitorTransportTest {
     private Context context;
 
     @Before public void setup() throws Exception {
+        ShadowLog.clear();
         server = new MockWebServer();
         server.start();
         context = RuntimeEnvironment.getApplication();
@@ -100,5 +102,15 @@ public class MonitorTransportTest {
             Thread.sleep(10);
         }
         assertNull("HTTP acceptance removes outbox item", new PendingPushes(context).first());
+        StringBuilder logs = new StringBuilder();
+        for (ShadowLog.LogItem entry : ShadowLog.getLogs()) {
+            if ("MonitorTransport".equals(entry.tag)) logs.append(entry.msg).append('\n');
+        }
+        assertTrue(logs.toString(), logs.toString().contains("尝试连接 WS（ws）"));
+        assertTrue(logs.toString(), logs.toString().contains("WS 已连接"));
+        assertTrue(logs.toString(), logs.toString().contains("WS 业务心跳 ACK 正常"));
+        assertTrue(logs.toString(), logs.toString().contains("推送切换 HTTP 回退"));
+        assertFalse(logs.toString().contains("testkey123456"));
+        assertFalse(logs.toString().contains("sign="));
     }
 }

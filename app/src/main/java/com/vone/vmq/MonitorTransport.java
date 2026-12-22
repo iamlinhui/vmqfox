@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import org.json.JSONException;
@@ -22,12 +23,16 @@ import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
 
-/** Serializes outbox delivery. WS is preferred, HTTP handles disconnect and missing ACK. */
+/**
+ * Serializes outbox delivery. WS is preferred, HTTP handles disconnect and missing ACK.
+ */
 final class MonitorTransport {
     private static final String TAG = "MonitorTransport";
     private static final long ACK_TIMEOUT_MS = 8_000L;
     private static final long RETRY_MS = 10_000L;
     private static final long HEART_INTERVAL_MS = 30_000L;
+    private static final long LOG_INTERVAL_MS = 60_000L;
+    private static final long HEART_LOG_INTERVAL_MS = 300_000L;
     private static MonitorTransport instance;
 
     static synchronized MonitorTransport get(Context context) {
@@ -37,11 +42,10 @@ final class MonitorTransport {
 
     private final Context context;
     private final PendingPushes outbox;
+    private final MonitorDiagnostics diagnostics = new MonitorDiagnostics();
     private final Handler handler = new Handler(Looper.getMainLooper());
     // Do not inherit HTTP's 60-second call deadline: a WS connection must stay open.
-    private final OkHttpClient wsClient = Utils.getOkHttpClient().newBuilder()
-            .callTimeout(0, TimeUnit.MILLISECONDS)
-            .pingInterval(25, TimeUnit.SECONDS).build();
+    private final OkHttpClient wsClient = Utils.getOkHttpClient().newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).pingInterval(25, TimeUnit.SECONDS).build();
     private WebSocket socket;
     private volatile boolean connected;
     private boolean connecting;
@@ -67,10 +71,9 @@ final class MonitorTransport {
             if (!started) {
                 started = true;
                 connect();
-            } else if (socket != null && (!config()[0].equals(connectedHost)
-                    || !config()[1].equals(connectedKey))) {
+            } else if (socket != null && (!config()[0].equals(connectedHost) || !config()[1].equals(connectedKey))) {
                 socket.cancel();
-                disconnected(socket);
+                disconnected(socket, "配置变更");
                 connect();
             }
             drain();
@@ -95,42 +98,57 @@ final class MonitorTransport {
         String[] config = config();
         String endpoint = MonitorEndpoint.websocket(config[0]);
         if (endpoint.isEmpty() || config[1].isEmpty()) return;
+        String scheme = MonitorDiagnostics.scheme(endpoint);
+        if (diagnostics.allowScheme(scheme, SystemClock.elapsedRealtime(), LOG_INTERVAL_MS)) {
+            Log.i(TAG, "尝试连接 WS（" + scheme + "）");
+        }
         connecting = true;
         connectedHost = config[0];
         connectedKey = config[1];
         try {
-            final WebSocket candidate = wsClient.newWebSocket(new Request.Builder().url(endpoint).build(),
-                    new WebSocketListener() {
-                        @Override public void onOpen(WebSocket webSocket, Response response) {
-                            handler.post(() -> {
-                                if (!started || socket != webSocket) return;
-                                connecting = false;
-                                connected = true;
-                                reconnectAttempts = 0;
-                                heartbeat();
-                                if (sending != null && !httpInFlight) sendWs();
-                                else drain();
-                            });
-                        }
-                        @Override public void onMessage(WebSocket webSocket, String text) {
-                            handler.post(() -> acknowledge(webSocket, text));
-                        }
-                        @Override public void onClosed(WebSocket webSocket, int code, String reason) {
-                            handler.post(() -> disconnected(webSocket));
-                        }
-                        @Override public void onFailure(WebSocket webSocket, Throwable failure, Response response) {
-                            handler.post(() -> disconnected(webSocket));
-                        }
+            final WebSocket candidate = wsClient.newWebSocket(new Request.Builder().url(endpoint).build(), new WebSocketListener() {
+                @Override
+                public void onOpen(WebSocket webSocket, Response response) {
+                    handler.post(() -> {
+                        if (!started || socket != webSocket) return;
+                        connecting = false;
+                        connected = true;
+                        reconnectAttempts = 0;
+                        logInfo(MonitorDiagnostics.OPEN, LOG_INTERVAL_MS, "WS 已连接");
+                        heartbeat();
+                        if (sending != null && !httpInFlight) sendWs();
+                        else drain();
                     });
+                }
+
+                @Override
+                public void onMessage(WebSocket webSocket, String text) {
+                    handler.post(() -> acknowledge(webSocket, text));
+                }
+
+                @Override
+                public void onClosed(WebSocket webSocket, int code, String reason) {
+                    // The server-supplied reason may include secrets; retain only the numeric code.
+                    handler.post(() -> disconnected(webSocket, "远端关闭（code=" + code + "）"));
+                }
+
+                @Override
+                public void onFailure(WebSocket webSocket, Throwable failure, Response response) {
+                    String cause = MonitorDiagnostics.failure(failure, response);
+                    handler.post(() -> disconnected(webSocket, cause));
+                }
+            });
             socket = candidate;
         } catch (RuntimeException e) {
             connecting = false;
+            logWarn(MonitorDiagnostics.DISCONNECT, LOG_INTERVAL_MS, "WS 建连失败：" + MonitorDiagnostics.failure(e, null));
             scheduleReconnect();
         }
     }
 
-    private void disconnected(WebSocket candidate) {
+    private void disconnected(WebSocket candidate, String cause) {
         if (candidate != socket) return;
+        logWarn(MonitorDiagnostics.DISCONNECT, LOG_INTERVAL_MS, "WS 已断开：" + cause);
         socket = null;
         connected = false;
         connecting = false;
@@ -152,7 +170,10 @@ final class MonitorTransport {
     }
 
     private final Runnable reconnectTask = this::connect;
-    private final Runnable heartbeatTask = () -> { heartbeat(); drain(); };
+    private final Runnable heartbeatTask = () -> {
+        heartbeat();
+        drain();
+    };
     private final Runnable ackTimeout = () -> {
         if (sending == null || requestId == null) return;
         // An ACK might arrive after timeout; the server's eventId makes the HTTP retry idempotent.
@@ -162,6 +183,7 @@ final class MonitorTransport {
         connecting = false;
         requestId = null;
         if (old != null) old.cancel();
+        logWarn(MonitorDiagnostics.DISCONNECT, LOG_INTERVAL_MS, "WS 已断开：推送 ACK 超时");
         fallback();
         scheduleReconnect();
     };
@@ -178,7 +200,7 @@ final class MonitorTransport {
             message.put("t", t);
             message.put("sign", MonitorSign.heartbeat(t, config[1]));
             if (!socket.send(message.toString())) {
-                disconnected(socket);
+                disconnected(socket, "心跳发送失败");
                 return;
             }
             if (heartTimeout != null) handler.removeCallbacks(heartTimeout);
@@ -186,11 +208,12 @@ final class MonitorTransport {
             heartTimeout = () -> {
                 if (!expectedId.equals(heartId)) return;
                 heartId = null;
+                logWarn(MonitorDiagnostics.DISCONNECT, LOG_INTERVAL_MS, "WS 心跳 ACK 超时");
                 httpHeartbeat();
                 if (socket != null) {
                     WebSocket old = socket;
                     old.cancel();
-                    disconnected(old);
+                    disconnected(old, "心跳 ACK 超时");
                 }
             };
             handler.postDelayed(heartTimeout, ACK_TIMEOUT_MS);
@@ -212,8 +235,8 @@ final class MonitorTransport {
         if (connected) sendWs();
         else if (!connecting) fallback();
         else handler.postDelayed(() -> {
-            if (sending != null && !connected && !httpInFlight) fallback();
-        }, ACK_TIMEOUT_MS);
+                if (sending != null && !connected && !httpInFlight) fallback();
+            }, ACK_TIMEOUT_MS);
     }
 
     private void sendWs() {
@@ -231,7 +254,7 @@ final class MonitorTransport {
             message.put("t", t);
             message.put("sign", MonitorSign.push(sending.type, sending.price, t, sending.eventId, config[1]));
             if (!socket.send(message.toString())) {
-                disconnected(socket);
+                disconnected(socket, "推送发送失败");
                 return;
             }
             handler.postDelayed(ackTimeout, ACK_TIMEOUT_MS);
@@ -249,13 +272,17 @@ final class MonitorTransport {
             if (heartId != null && heartId.equals(ack.optString("id"))) {
                 heartId = null;
                 if (heartTimeout != null) handler.removeCallbacks(heartTimeout);
-                if (ack.optInt("code", -1) != 200) {
+                int code = ack.optInt("code", -1);
+                if (code != 200) {
+                    logWarn(MonitorDiagnostics.DISCONNECT, LOG_INTERVAL_MS, "WS 心跳 ACK 未接受（code=" + code + "）");
                     httpHeartbeat();
                     WebSocket old = socket;
                     if (old != null) {
                         old.cancel();
-                        disconnected(old);
+                        disconnected(old, "心跳 ACK 未接受");
                     }
+                } else {
+                    logInfo(MonitorDiagnostics.HEART_ACK, HEART_LOG_INTERVAL_MS, "WS 业务心跳 ACK 正常");
                 }
                 return;
             }
@@ -267,6 +294,7 @@ final class MonitorTransport {
                 completed();
             } else {
                 // A business failure must not silently discard the notification.
+                logWarn(MonitorDiagnostics.DISCONNECT, LOG_INTERVAL_MS, "WS 推送 ACK 未接受（code=" + ack.optInt("code", -1) + "）");
                 fallback();
             }
         } catch (JSONException ignored) {
@@ -277,18 +305,27 @@ final class MonitorTransport {
     private void httpHeartbeat() {
         String[] config = config();
         if (config[0].isEmpty() || config[1].isEmpty()) return;
+        logWarn(MonitorDiagnostics.HEART_FALLBACK, LOG_INTERVAL_MS, "心跳切换 HTTP 回退");
         String t = MonitorSign.timestamp();
         String url = MonitorEndpoint.heartbeat(config[0], t, MonitorSign.heartbeat(t, config[1]));
         try {
             Utils.getOkHttpClient().newCall(new Request.Builder().url(url).build()).enqueue(new Callback() {
-                @Override public void onFailure(Call call, IOException ignored) { }
-                @Override public void onResponse(Call call, Response response) { response.close(); }
+                @Override
+                public void onFailure(Call call, IOException ignored) {
+                }
+
+                @Override
+                public void onResponse(Call call, Response response) {
+                    response.close();
+                }
             });
-        } catch (RuntimeException ignored) { }
+        } catch (RuntimeException ignored) {
+        }
     }
 
     private void fallback() {
         if (sending == null || httpInFlight) return;
+        logWarn(MonitorDiagnostics.HTTP_FALLBACK, LOG_INTERVAL_MS, "推送切换 HTTP 回退");
         String[] config = config();
         if (config[0].isEmpty() || config[1].isEmpty()) {
             retry(RETRY_MS);
@@ -301,10 +338,17 @@ final class MonitorTransport {
             httpInFlight = true;
             httpCall = Utils.getOkHttpClient().newCall(new Request.Builder().url(url).get().build());
             httpCall.enqueue(new Callback() {
-                @Override public void onFailure(Call call, IOException error) {
-                    handler.post(() -> { httpInFlight = false; httpCall = null; retry(RETRY_MS); });
+                @Override
+                public void onFailure(Call call, IOException error) {
+                    handler.post(() -> {
+                        httpInFlight = false;
+                        httpCall = null;
+                        retry(RETRY_MS);
+                    });
                 }
-                @Override public void onResponse(Call call, Response response) {
+
+                @Override
+                public void onResponse(Call call, Response response) {
                     boolean success = false;
                     long delay = RETRY_MS;
                     try {
@@ -321,7 +365,8 @@ final class MonitorTransport {
                     handler.post(() -> {
                         httpInFlight = false;
                         httpCall = null;
-                        if (accepted) completed(); else retry(retryDelay);
+                        if (accepted) completed();
+                        else retry(retryDelay);
                     });
                 }
             });
@@ -350,5 +395,13 @@ final class MonitorTransport {
         requestId = null;
         nextAttempt = System.currentTimeMillis() + Math.max(RETRY_MS, delay);
         handler.postDelayed(this::drain, Math.max(RETRY_MS, delay));
+    }
+
+    private void logInfo(int event, long interval, String text) {
+        if (diagnostics.allow(event, SystemClock.elapsedRealtime(), interval)) Log.i(TAG, text);
+    }
+
+    private void logWarn(int event, long interval, String text) {
+        if (diagnostics.allow(event, SystemClock.elapsedRealtime(), interval)) Log.w(TAG, text);
     }
 }
