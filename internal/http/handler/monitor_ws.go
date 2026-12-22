@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"time"
 
@@ -50,7 +51,10 @@ var monitorWSUpgrader = websocket.Upgrader{
 	WriteBufferSize: monitorWSFrameLimit,
 }
 
-func monitorWebSocketHandler(service MonitorManager) gin.HandlerFunc {
+func monitorWebSocketHandler(service MonitorManager, logger *log.Logger) gin.HandlerFunc {
+	if logger == nil {
+		logger = log.Default()
+	}
 	return func(c *gin.Context) {
 		if service == nil {
 			writeMonitorUnavailable(c)
@@ -72,6 +76,15 @@ func monitorWebSocketHandler(service MonitorManager) gin.HandlerFunc {
 			return
 		}
 		defer conn.Close()
+		// 仅成功完成签名校验的连接记录生命周期；不记录 URL、帧、签名或付款字段。
+		// TLS 仅表示后端实际收到的 TLS，不能由不可信转发头推断客户端是否使用 WSS。
+		backendTLS := c.Request.TLS != nil
+		var authenticatedAt time.Time
+		defer func() {
+			if !authenticatedAt.IsZero() {
+				logger.Printf("monitor WS closed backend_tls=%t duration=%s", backendTLS, time.Since(authenticatedAt))
+			}
+		}()
 		conn.SetReadLimit(monitorWSFrameLimit)
 		windowStarted := time.Now()
 		frameCount := 0
@@ -107,6 +120,10 @@ func monitorWebSocketHandler(service MonitorManager) gin.HandlerFunc {
 			}
 			if err := writeMonitorWSAck(conn, ack); err != nil {
 				return
+			}
+			if authenticated && authenticatedAt.IsZero() {
+				authenticatedAt = time.Now()
+				logger.Printf("monitor WS authenticated backend_tls=%t", backendTLS)
 			}
 			if !authenticated {
 				return

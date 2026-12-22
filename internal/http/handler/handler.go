@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"runtime"
 	"strings"
@@ -48,6 +49,7 @@ type Dependencies struct {
 	QRCodeImages QRCodeImageManager
 	TokenParser  TokenParser
 	Status       StatusProvider
+	Logger       *log.Logger
 }
 
 type Handlers struct {
@@ -91,7 +93,7 @@ func New(deps Dependencies) Handlers {
 		UserList:       userListHandler(deps.Settings),
 		Menu:           menuHandler(),
 		Orders:         newOrderHandlers(deps.Orders),
-		Monitor:        newMonitorHandlers(deps.Monitor),
+		Monitor:        newMonitorHandlers(deps.Monitor, deps.Logger),
 		QRCodes:        newQRCodeHandlers(deps.QRCodeImages, deps.QRCodes),
 		APIError:       Unimplemented(),
 	}

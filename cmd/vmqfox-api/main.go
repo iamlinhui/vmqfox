@@ -84,7 +84,8 @@ func main() {
 		os.Exit(0)
 	}
 
-	logger := log.New(os.Stderr, "vmqfox-api ", log.LstdFlags|log.LUTC)
+	// 与 MySQL 日志一致，采用进程本地时区（由系统或 TZ 环境变量配置）。
+	logger := log.New(os.Stderr, "vmqfox-api ", log.LstdFlags)
 	cfg, err := config.Load()
 	if err != nil {
 		logger.Printf("配置加载失败: %v", err)

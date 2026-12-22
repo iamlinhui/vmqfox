@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -21,11 +22,11 @@ type MonitorHandlers struct {
 	WebSocketAPI gin.HandlerFunc
 }
 
-func newMonitorHandlers(service MonitorManager) MonitorHandlers {
+func newMonitorHandlers(service MonitorManager, logger *log.Logger) MonitorHandlers {
 	return MonitorHandlers{
 		HeartbeatAPI: heartbeatHandler(service),
 		PushAPI:      paymentPushHandler(service),
-		WebSocketAPI: monitorWebSocketHandler(service),
+		WebSocketAPI: monitorWebSocketHandler(service, logger),
 	}
 }
 

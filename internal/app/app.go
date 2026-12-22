@@ -178,6 +178,7 @@ func New(cfg config.Config, db *gorm.DB, tokenParser *auth.TokenService, logger 
 		QRCodeImages: qrImageService,
 		TokenParser:  tokenParser,
 		Status:       status,
+		Logger:       logger,
 	})
 	engine := transport.NewRouter(transport.RouterDeps{
 		Handlers:    handlers,
