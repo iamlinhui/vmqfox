@@ -28,6 +28,13 @@ func (r *PaymentEventRepository) RecordIfNew(ctx context.Context, event port.Pay
 		return true, nil
 	}
 	if duplicateKey(result.Error) {
+		var existing PaymentEventRow
+		if err := databaseFromContext(ctx, r.db).Where("event_key = ?", event.EventKey).Take(&existing).Error; err != nil {
+			return false, err
+		}
+		if existing.PaymentType != int(event.PaymentType) || existing.PriceCent != event.PriceCents {
+			return false, port.ErrEventConflict
+		}
 		return false, nil
 	}
 	return false, result.Error

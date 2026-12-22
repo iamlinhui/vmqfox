@@ -15,6 +15,7 @@ var (
 	ErrConflict             = errorValue("记录冲突")
 	ErrPublicTokenConflict  = errorValue("公开订单令牌冲突")
 	ErrAlreadyProcessed     = errorValue("事件已处理")
+	ErrEventConflict        = errorValue("事件标识对应的支付信息冲突")
 	ErrQRCodeNotFound       = errorValue("图片中未识别到二维码")
 	ErrQRCodeUnsupported    = errorValue("二维码格式暂不支持")
 	ErrQRCodeImageTooLarge  = errorValue("二维码图片尺寸过大")
@@ -151,6 +152,7 @@ type PaymentEvent struct {
 }
 
 type PaymentEventRepository interface {
+	// 重复键只有支付类型与金额相同时才视作幂等；冲突返回 ErrEventConflict。
 	RecordIfNew(ctx context.Context, event PaymentEvent) (bool, error)
 }
 

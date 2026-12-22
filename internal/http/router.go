@@ -126,6 +126,9 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	if h.Monitor.PushAPI == nil {
 		h.Monitor.PushAPI = h.APIError
 	}
+	if h.Monitor.WebSocketAPI == nil {
+		h.Monitor.WebSocketAPI = h.APIError
+	}
 	if h.QRCodes.GenerateAPI == nil {
 		h.QRCodes.GenerateAPI = h.APIError
 	}
@@ -285,6 +288,7 @@ func registerAPI(r *gin.Engine, h handler.Handlers, deps RouterDeps) {
 
 func registerMonitor(r *gin.Engine, h handler.Handlers, deps RouterDeps) {
 	group := r.Group("/api/monitor", middleware.WriteGuardAlways(deps.RuntimeMode))
+	group.GET("/ws", middleware.NewIPRateLimit(deps.RateLimit.MonitorHeart, deps.RateLimit.TrustedCIDRs, deps.RateLimit.TrustedIPs), h.Monitor.WebSocketAPI)
 	group.Any("/heart",
 		middleware.NewIPRateLimit(deps.RateLimit.MonitorHeart, deps.RateLimit.TrustedCIDRs, deps.RateLimit.TrustedIPs),
 		h.Monitor.HeartbeatAPI,

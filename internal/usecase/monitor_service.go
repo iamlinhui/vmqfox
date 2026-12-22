@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,10 @@ type PaymentPushInput struct {
 	Type      string
 	Price     string
 	Sign      string
+	EventID   string
 }
+
+var monitorEventIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 type PaymentPushResult struct {
 	Matched   bool
@@ -130,6 +134,9 @@ func (s *MonitorService) Push(ctx context.Context, input PaymentPushInput) (Paym
 	if input.Timestamp == "" || input.Type == "" || input.Price == "" || input.Sign == "" {
 		return PaymentPushResult{}, fail(CodeInvalidArgument, "缺少必要参数")
 	}
+	if input.EventID != "" && !monitorEventIDPattern.MatchString(input.EventID) {
+		return PaymentPushResult{}, fail(CodeInvalidArgument, "eventId 格式错误")
+	}
 	typeNumber, err := strconv.Atoi(input.Type)
 	if err != nil || !payment.Type(typeNumber).Valid() {
 		return PaymentPushResult{}, fail(CodeInvalidArgument, "支付类型错误")
@@ -159,6 +166,9 @@ func (s *MonitorService) Push(ctx context.Context, input PaymentPushInput) (Paym
 		return PaymentPushResult{}, err
 	}
 	eventKey := paymentEventKey(input.Type, input.Price, input.Timestamp)
+	if input.EventID != "" {
+		eventKey = digest("monitor-event-id", input.EventID)
+	}
 	result := PaymentPushResult{}
 	err = s.transactions.WithinTransaction(ctx, func(txCtx context.Context) error {
 		isNew, recordErr := s.events.RecordIfNew(txCtx, port.PaymentEvent{
@@ -169,6 +179,9 @@ func (s *MonitorService) Push(ctx context.Context, input PaymentPushInput) (Paym
 			CreatedAt:   now,
 		})
 		if recordErr != nil {
+			if errors.Is(recordErr, port.ErrEventConflict) {
+				return fail(CodeConflict, "eventId 对应的支付类型或金额冲突")
+			}
 			return wrap(CodeDependency, "记录到账事件失败", recordErr)
 		}
 		if err := s.settings.Set(txCtx, setting.LastPayKey, strconv.FormatInt(now.Unix(), 10)); err != nil {
@@ -288,6 +301,9 @@ func validHeartbeatSign(input HeartbeatInput, key string) bool {
 }
 
 func validPushSign(input PaymentPushInput, key string) bool {
+	if input.EventID != "" {
+		return payment.SignEqual(input.Sign, payment.PushEventSignV2(input.Type, input.Price, input.Timestamp, input.EventID, key))
+	}
 	return payment.SignEqual(input.Sign, payment.PushSignV2(input.Type, input.Price, input.Timestamp, key))
 }
 

@@ -18,12 +18,14 @@ type MonitorManager interface {
 type MonitorHandlers struct {
 	HeartbeatAPI gin.HandlerFunc
 	PushAPI      gin.HandlerFunc
+	WebSocketAPI gin.HandlerFunc
 }
 
 func newMonitorHandlers(service MonitorManager) MonitorHandlers {
 	return MonitorHandlers{
 		HeartbeatAPI: heartbeatHandler(service),
 		PushAPI:      paymentPushHandler(service),
+		WebSocketAPI: monitorWebSocketHandler(service),
 	}
 }
 
@@ -65,6 +67,7 @@ func paymentPushHandler(service MonitorManager) gin.HandlerFunc {
 			Type:      params["type"],
 			Price:     params["price"],
 			Sign:      params["sign"],
+			EventID:   params["eventId"],
 		})
 		if err != nil {
 			writeMonitorError(c, err)

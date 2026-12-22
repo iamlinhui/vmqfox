@@ -52,6 +52,11 @@ func PushSignV2(paymentType, price, timestamp, key string) string {
 			"&t="+timestamp)
 }
 
+// PushEventSignV2 绑定稳定事件标识；时间戳刷新不改变事件身份。
+func PushEventSignV2(paymentType, price, timestamp, eventID, key string) string {
+	return hmacHex(key, "type="+paymentType+"&price="+price+"&t="+timestamp+"&eventId="+eventID)
+}
+
 // SignEqual 以常量时间比较签名，避免比较耗时泄露正确前缀。
 func SignEqual(actual, expected string) bool {
 	return len(actual) == len(expected) &&
