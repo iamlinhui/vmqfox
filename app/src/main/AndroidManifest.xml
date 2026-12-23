@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" 
         tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-feature android:name="android.hardware.camera.autofocus" /> <!-- 自动聚焦权限 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!--  新增权限  -->
@@ -26,6 +27,8 @@
     <application
         android:name="com.vone.vmq.App"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/monitor_backup_rules"
+        android:dataExtractionRules="@xml/monitor_data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

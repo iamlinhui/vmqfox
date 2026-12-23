@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dashboard colors stay coherent even when the rest of the app uses dynamic color. -->
+    <color name="vmq_desk_canvas">#F1F5F8</color>
+    <color name="vmq_desk_panel">#FFFFFF</color>
+    <color name="vmq_desk_console">#EAF0F5</color>
+    <color name="vmq_desk_border">#D4E0EA</color>
+    <color name="vmq_desk_ink">#142840</color>
+    <color name="vmq_desk_muted">#526579</color>
+    <color name="vmq_desk_accent_ink">#09564F</color>
+    <color name="vmq_desk_accent_soft">#E2F4F0</color>
+    <color name="vmq_desk_primary">#086359</color>
+    <color name="vmq_desk_on_primary">#FFFFFF</color>
+    <color name="vmq_desk_hero_start">#101F35</color>
+    <color name="vmq_desk_hero_end">#183D59</color>
+    <color name="vmq_desk_hero_ink">#F1F8FF</color>
+    <color name="vmq_desk_hero_muted">#B9D0E3</color>
+    <color name="vmq_desk_hero_mint">#8CF1D7</color>
+    <color name="vmq_desk_hero_rule">#4885A5BF</color>
+
+    <string name="vmq_desk_brand">V免签</string>
+    <string name="vmq_desk_settings">设置</string>
+    <string name="vmq_desk_back_to_home">返回收款首页</string>
+    <string name="vmq_desk_latest_payment">最近收款</string>
+    <string name="vmq_desk_payment_placeholder">—</string>
+    <string name="vmq_desk_payment_wait">等待收款通知</string>
+    <string name="vmq_desk_payment_delivery">推送状态</string>
+    <string name="vmq_desk_payment_history">收款记录</string>
+    <string name="vmq_desk_payment_history_empty">暂无收款记录</string>
+    <string name="vmq_desk_payment_history_limit">仅显示本机最近 30 条监听记录</string>
+    <string name="vmq_desk_connection_status">连接状态</string>
+    <string name="vmq_desk_app_settings">应用设置</string>
+    <string name="vmq_desk_listener_permission">通知监听权限</string>
+    <string name="vmq_desk_battery_settings">电池设置</string>
+    <string name="vmq_desk_subtitle">监控工作台</string>
+    <string name="vmq_desk_theme">主题设置</string>
+    <string name="vmq_desk_overview">监控总览</string>
+    <string name="vmq_desk_checking">正在检查状态</string>
+    <string name="vmq_desk_heartbeat_label">最近业务心跳</string>
+    <string name="vmq_desk_heartbeat_wait">等待业务心跳</string>
+    <string name="vmq_desk_channel">传输通道</string>
+    <string name="vmq_desk_channel_wait">待连接</string>
+    <string name="vmq_desk_listener">通知监听</string>
+    <string name="vmq_desk_listener_wait">正在检查授权</string>
+    <string name="vmq_desk_actions">快捷操作</string>
+    <string name="vmq_desk_scan">扫码导入配置</string>
+    <string name="vmq_desk_test_heartbeat">检测心跳</string>
+    <string name="vmq_desk_test_listener">检测监听</string>
+    <string name="vmq_desk_paste">粘贴导入</string>
+    <string name="vmq_desk_configuration">连接配置</string>
+    <string name="vmq_desk_expand">展开配置</string>
+    <string name="vmq_desk_configuration_detail">修改通知地址或通讯密钥后，验证通过才会保存。</string>
+    <string name="vmq_desk_host">通知地址</string>
+    <string name="vmq_desk_host_hint">输入完整地址，如 https://example.com（也支持 http://）</string>
+    <string name="vmq_desk_key">通讯密钥</string>
+    <string name="vmq_desk_save">验证并保存配置</string>
+    <string name="vmq_desk_logs">运行日志</string>
+    <string name="vmq_desk_clear">清除</string>
+    <string name="vmq_desk_log_empty">暂无运行日志</string>
+
+    <style name="Widget.VMQ.Desk.Body" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/vmq_desk_ink</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+
+    <style name="Widget.VMQ.Desk.Caption" parent="Widget.VMQ.Desk.Body">
+        <item name="android:textColor">@color/vmq_desk_muted</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="Widget.VMQ.Desk.Title" parent="Widget.VMQ.Desk.Body">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Widget.VMQ.Desk.InfoRow" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+    </style>
+
+    <style name="Widget.VMQ.Desk.InfoIcon" parent="">
+        <item name="android:layout_width">36dp</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:background">@drawable/vmq_desk_info_tile</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:padding">8dp</item>
+    </style>
+
+    <style name="Widget.VMQ.Desk.InfoContent" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">12dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <style name="Widget.VMQ.Desk.PrimaryButton" parent="Widget.Material3.Button">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:singleLine">false</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/vmq_desk_on_primary</item>
+        <item name="android:textSize">16sp</item>
+        <item name="backgroundTint">@color/vmq_desk_primary</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">8dp</item>
+        <item name="iconTint">@color/vmq_desk_on_primary</item>
+        <item name="rippleColor">#36FFFFFF</item>
+    </style>
+
+    <style name="Widget.VMQ.Desk.SecondaryButton" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingStart">4dp</item>
+        <item name="android:paddingEnd">4dp</item>
+        <item name="android:singleLine">false</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/vmq_desk_ink</item>
+        <item name="android:textSize">14sp</item>
+        <item name="backgroundTint">@color/vmq_desk_panel</item>
+        <item name="cornerRadius">12dp</item>
+        <item name="strokeColor">@color/vmq_desk_border</item>
+    </style>
+
+    <style name="Widget.VMQ.Desk.TextButton" parent="Widget.Material3.Button.TextButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/vmq_desk_accent_ink</item>
+    </style>
+</resources>

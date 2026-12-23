@@ -43,6 +43,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.Button;
 
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.zxing.activity.CaptureActivity;
@@ -62,11 +63,35 @@ import okhttp3.Response;
 
 public class MainActivity extends AppCompatActivity implements ThemeChangeListener {
 
+    private static final int MAX_VISIBLE_LOG_CHARS = 24_000;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextInputEditText edtHost;
     private TextInputEditText edtKey;
     private TextView logTextView;
     private ScrollView logScrollView;
+    private TextView statusConnection;
+    private TextView statusTransport;
+    private TextView statusHint;
+    private TextView statusHeartbeat;
+    private TextView configurationHint;
+    private View configurationPanel;
+    private TextView configurationToggle;
+    private View logEmpty;
+    private View dashboardHome;
+    private View dashboardSettings;
+    private Button overlayButton;
+    private android.widget.ImageButton settingsButton;
+    private TextView dashboardTitle;
+    private androidx.activity.OnBackPressedCallback settingsBack;
+    private PendingPushes receiptStore;
+    private TextView paymentAmount;
+    private TextView paymentDetail;
+    private TextView paymentDelivery;
+    private View paymentHistoryEmpty;
+    private LinearLayout paymentHistory;
+    private final SharedPreferences.OnSharedPreferenceChangeListener receiptListener = (prefs, changed) -> {
+        if (PendingPushes.HISTORY.equals(changed) || changed == null) renderReceipts();
+    };
     private com.google.android.material.button.MaterialButton btnClearLogsInline;
     private LogBroadcastReceiver logBroadcastReceiver;
 
@@ -78,6 +103,16 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
 
     private static String host;
     private static String key;
+    private boolean validationInProgress;
+    private int configurationGeneration;
+    private Call validationCall;
+    private boolean applyingConfiguration;
+    private final Runnable refreshStatusTask = new Runnable() {
+        @Override public void run() {
+            refreshStatus();
+            handler.postDelayed(this, 3000L);
+        }
+    };
     int id = 0;
 
     // Activity Result Launchers - 替换过时的startActivityForResult
@@ -127,6 +162,39 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
         logTextView = (TextView) findViewById(R.id.log_text_view);
         logScrollView = (ScrollView) findViewById(R.id.log_scroll_view);
         btnClearLogsInline = (com.google.android.material.button.MaterialButton) findViewById(R.id.btn_clear_logs_inline);
+        statusConnection = findViewById(R.id.status_connection);
+        statusTransport = findViewById(R.id.status_transport);
+        statusHint = findViewById(R.id.status_hint);
+        statusHeartbeat = findViewById(R.id.status_heartbeat);
+        configurationHint = findViewById(R.id.status_configuration_hint);
+        configurationPanel = findViewById(R.id.panel_configuration);
+        configurationToggle = findViewById(R.id.btn_toggle_configuration);
+        logEmpty = findViewById(R.id.log_empty);
+        setConfigurationExpanded(savedInstanceState != null
+                && savedInstanceState.getBoolean("configuration_expanded"));
+        configurationToggle.setOnClickListener(view ->
+                setConfigurationExpanded(configurationPanel.getVisibility() != View.VISIBLE));
+        dashboardHome = findViewById(R.id.dashboard_home);
+        dashboardSettings = findViewById(R.id.dashboard_settings);
+        dashboardTitle = findViewById(R.id.txt_title);
+        settingsButton = findViewById(R.id.btn_dashboard_theme);
+        paymentAmount = findViewById(R.id.payment_amount);
+        paymentDetail = findViewById(R.id.payment_detail);
+        paymentDelivery = findViewById(R.id.payment_delivery);
+        paymentHistory = findViewById(R.id.payment_history);
+        paymentHistoryEmpty = findViewById(R.id.payment_history_empty);
+        receiptStore = new PendingPushes(this);
+        settingsBack = new androidx.activity.OnBackPressedCallback(false) {
+            @Override public void handleOnBackPressed() { showSettings(false); }
+        };
+        getOnBackPressedDispatcher().addCallback(this, settingsBack);
+        settingsButton.setOnClickListener(view -> showSettings(!settingsBack.isEnabled()));
+        statusConnection.setOnClickListener(view -> showSettings(true));
+        findViewById(R.id.btn_listener_permission).setOnClickListener(view -> gotoNotificationAccessSetting());
+        findViewById(R.id.btn_battery_settings).setOnClickListener(view -> Utils.gotoBatterySetting(this));
+        overlayButton = findViewById(R.id.btn_monitor_overlay);
+        overlayButton.setOnClickListener(view -> toggleMonitorOverlay());
+        showSettings(savedInstanceState != null && savedInstanceState.getBoolean("settings_open"));
         
         // 初始化清除按钮状态
         updateClearButtonState();
@@ -147,7 +215,7 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
             HeartbeatService.start(this);
         }
 
-        TextWatcher realtimeSaver = new TextWatcher() {
+        TextWatcher draftWatcher = new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
 
@@ -156,27 +224,24 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
 
             @Override
             public void afterTextChanged(Editable s) {
-                saveConfigRealtime();
+                if (!applyingConfiguration) {
+                    configurationGeneration++;
+                    if (validationCall != null) validationCall.cancel();
+                    validationCall = null;
+                    validationInProgress = false;
+                }
+                refreshStatus();
             }
         };
-        edtHost.addTextChangedListener(realtimeSaver);
-        edtKey.addTextChangedListener(realtimeSaver);
+        edtHost.addTextChangedListener(draftWatcher);
+        edtKey.addTextChangedListener(draftWatcher);
+        refreshStatus();
 
-        //检测通知使用权是否启用
-        if (!isNotificationListenersEnabled()) {
-            //跳转到通知使用权页面
-            gotoNotificationAccessSetting();
-        } else if (!Utils.checkBatteryWhiteList(this)) {
-            Utils.gotoBatterySetting(this);
-        }
-        //重启监听服务
-        if (!NeNotificationService2.isRunning) {
+        // 权限由用户从设置主动开启，不在进首页时跳转。
+        if (isNotificationListenersEnabled() && !NeNotificationService2.isRunning) {
             toggleNotificationListenerService(this);
         }
 
-
-        // 检查并请求必要的权限
-        checkAndRequestPermissions();
 
         // 注册广播接收器
         logBroadcastReceiver = new LogBroadcastReceiver();
@@ -214,30 +279,166 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
         }
     }
 
-    /**
-     * 实时持久化保存配置并更新内存状态
-     */
-    private void saveConfigRealtime() {
-        if (edtHost == null || edtKey == null) return;
+    /** Only a server-accepted heartbeat can promote a candidate to the active configuration. */
+    private boolean commitConfiguration(String acceptedHost, String acceptedKey) {
+        String normalizedHost = MonitorEndpoint.normalizeHost(acceptedHost);
+        if (!getSharedPreferences("vone", MODE_PRIVATE).edit()
+                .putString("host", normalizedHost).putString("key", acceptedKey).commit()) {
+            Toast.makeText(this, "配置保存失败，请重试", Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        host = normalizedHost;
+        key = acceptedKey;
+        isOk = true;
+        applyingConfiguration = true;
+        try {
+            edtHost.setText(acceptedHost);
+            edtKey.setText(acceptedKey);
+        } finally {
+            applyingConfiguration = false;
+        }
+        HeartbeatService.start(this);
+        setConfigurationExpanded(false);
+        refreshStatus();
+        return true;
+    }
 
-        String inputHost = edtHost.getText() != null ? edtHost.getText().toString().trim() : "";
-        String inputKey = edtKey.getText() != null ? edtKey.getText().toString().trim() : "";
-        boolean wasConfigured = isOk;
+    private void refreshStatus() {
+        if (statusConnection == null || statusTransport == null || statusHint == null) return;
+        String draftHost = edtHost != null && edtHost.getText() != null ? edtHost.getText().toString().trim() : "";
+        String draftKey = edtKey != null && edtKey.getText() != null ? edtKey.getText().toString().trim() : "";
+        boolean hasDraft = !TextUtils.equals(MonitorEndpoint.normalizeHost(draftHost), host)
+                || !TextUtils.equals(draftKey, key);
+        MonitorTransport transport = isOk ? MonitorTransport.get(this) : null;
+        String protocol = transport == null ? "" : transport.activeProtocol(host, key);
+        long acknowledgedAt = protocol.isEmpty() ? 0L : transport.lastHeartbeatAckMillis();
+        boolean listenerAllowed = isNotificationListenersEnabled();
+        String headline = !listenerAllowed ? "通知监听未授权" : !NeNotificationService2.isRunning
+                ? "通知监听待运行" : !isOk ? "监听中 · 待配置服务器" : acknowledgedAt == 0L
+                ? "监听中 · 长连接待确认" : "监听中 · " + protocol;
+        if (!TextUtils.equals(statusConnection.getText(), headline)) statusConnection.setText(headline);
+        statusTransport.setText(!isOk ? "尚未绑定服务器" : protocol.isEmpty()
+                ? "HTTP(S) 可回退" : "WSS".equals(protocol) ? "WSS · 已加密" : "WS · 未加密");
+        statusHint.setText(!listenerAllowed ? "未授权" : NeNotificationService2.isRunning ? "监听中" : "已授权 · 待运行");
+        statusHeartbeat.setText(acknowledgedAt > 0L
+                ? android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(acknowledgedAt))
+                : protocol.isEmpty() ? "未确认" : "等待确认");
+        configurationHint.setVisibility(validationInProgress || hasDraft ? View.VISIBLE : View.GONE);
+        configurationHint.setText(validationInProgress ? "正在验证配置…" : "有未保存的配置");
+    }
 
-        // 保留用户显式选择的 HTTP/HTTPS 协议，并移除末尾斜杠。
-        inputHost = MonitorEndpoint.normalizeHost(inputHost);
+    private void setConfigurationExpanded(boolean expanded) {
+        configurationPanel.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        configurationToggle.setText(expanded ? "收起配置" : "展开配置");
+    }
 
-        host = inputHost;
-        key = inputKey;
-        isOk = !TextUtils.isEmpty(host) && !TextUtils.isEmpty(key);
+    private void showSettings(boolean shown) {
+        if (!shown && settingsBack.isEnabled()) {
+            View focus = getCurrentFocus();
+            if (focus != null) {
+                InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (keyboard != null) keyboard.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+                focus.clearFocus();
+            }
+        }
+        dashboardHome.setVisibility(shown ? View.GONE : View.VISIBLE);
+        dashboardSettings.setVisibility(shown ? View.VISIBLE : View.GONE);
+        settingsBack.setEnabled(shown);
+        dashboardTitle.setText(shown ? R.string.vmq_desk_settings : R.string.vmq_desk_brand);
+        settingsButton.setImageResource(shown ? R.drawable.vmq_desk_ic_back : R.drawable.vmq_desk_ic_settings);
+        settingsButton.setContentDescription(getString(shown ? R.string.vmq_desk_back_to_home : R.string.vmq_desk_settings));
+    }
 
-        SharedPreferences.Editor editor = getSharedPreferences("vone", MODE_PRIVATE).edit();
-        editor.putString("host", host);
-        editor.putString("key", key);
-        editor.apply();
-        if (!wasConfigured && isOk) {
+    private void toggleMonitorOverlay() {
+        if (MonitorOverlay.isEnabled(this)) {
+            MonitorOverlay.setEnabled(this, false);
+        } else if (!isOk) {
+            Toast.makeText(this, "请先验证并保存服务器配置", Toast.LENGTH_SHORT).show();
+            setConfigurationExpanded(true);
+        } else if (!MonitorOverlay.canDraw(this)) {
+            try {
+                Intent permission = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.fromParts("package", getPackageName(), null));
+                startActivity(permission);
+                Toast.makeText(this, "授权后请回到设置，再点击开启悬浮球", Toast.LENGTH_LONG).show();
+            } catch (android.content.ActivityNotFoundException | SecurityException e) {
+                Toast.makeText(this, "请在系统设置中允许 V免签显示在其他应用上层", Toast.LENGTH_LONG).show();
+            }
+        } else {
+            MonitorOverlay.setEnabled(this, true);
             HeartbeatService.start(this);
         }
+        updateOverlayButton();
+    }
+
+    private void updateOverlayButton() {
+        boolean enabled = MonitorOverlay.isEnabled(this);
+        boolean authorized = MonitorOverlay.canDraw(this);
+        String label = enabled ? authorized ? "关闭监控悬浮球" : "关闭悬浮球（权限已撤销）"
+                : authorized ? "开启监控悬浮球" : "开启悬浮球（需授权）";
+        if (!TextUtils.equals(overlayButton.getText(), label)) overlayButton.setText(label);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (MonitorOverlay.ACTION_OPEN_HOME.equals(intent.getAction())) showSettings(false);
+    }
+
+    private void renderReceipts() {
+        java.util.List<PendingPushes.Receipt> receipts = receiptStore.recentReceipts();
+        paymentHistory.removeAllViews();
+        paymentHistoryEmpty.setVisibility(receipts.isEmpty() ? View.VISIBLE : View.GONE);
+        if (receipts.isEmpty()) {
+            paymentAmount.setText("—");
+            paymentDetail.setText("等待收款通知");
+            paymentDelivery.setText("—");
+            return;
+        }
+        PendingPushes.Receipt latest = receipts.get(0);
+        paymentAmount.setText("¥" + latest.price);
+        paymentDetail.setText(receiptDetail(latest));
+        paymentDelivery.setText(latest.confirmed ? "服务端已确认" : "待上报");
+        for (PendingPushes.Receipt receipt : receipts) {
+            View row = getLayoutInflater().inflate(R.layout.dashboard_payment_row, paymentHistory, false);
+            ((TextView) row.findViewById(R.id.row_amount)).setText("¥" + receipt.price);
+            ((TextView) row.findViewById(R.id.row_detail)).setText(receiptDetail(receipt));
+            ((TextView) row.findViewById(R.id.row_delivery)).setText(receipt.confirmed ? "已确认" : "待上报");
+            paymentHistory.addView(row);
+        }
+    }
+
+    private String receiptDetail(PendingPushes.Receipt receipt) {
+        String channel = "1".equals(receipt.type) ? "微信" : "2".equals(receipt.type) ? "支付宝" : "其他渠道";
+        if (receipt.receivedAtMillis <= 0L) return channel;
+        java.util.Date date = new java.util.Date(receipt.receivedAtMillis);
+        return channel + " · " + android.text.format.DateFormat.getDateFormat(this).format(date)
+                + " " + android.text.format.DateFormat.getTimeFormat(this).format(date);
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        outState.putBoolean("configuration_expanded", configurationPanel.getVisibility() == View.VISIBLE);
+        outState.putBoolean("settings_open", settingsBack.isEnabled());
+        super.onSaveInstanceState(outState);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateOverlayButton();
+        receiptStore.registerHistoryListener(receiptListener);
+        renderReceipts();
+        handler.removeCallbacks(refreshStatusTask);
+        refreshStatusTask.run();
+    }
+
+    @Override
+    protected void onPause() {
+        receiptStore.unregisterHistoryListener(receiptListener);
+        handler.removeCallbacks(refreshStatusTask);
+        super.onPause();
     }
 
     /**
@@ -272,9 +473,17 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
     // 在Activity销毁时取消注册
     @Override
     protected void onDestroy() {
+        handler.removeCallbacks(refreshStatusTask);
+        configurationGeneration++;
+        if (validationCall != null) validationCall.cancel();
         super.onDestroy();
         if (logBroadcastReceiver != null) {
-            unregisterReceiver(logBroadcastReceiver);
+            try {
+                unregisterReceiver(logBroadcastReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // 主题/配置变化重建时，系统可能已先注销旧 Activity 的接收器。
+            }
+            logBroadcastReceiver = null;
         }
         
         // 清理启动画面相关资源
@@ -344,68 +553,86 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
             return;
         }
 
-        String t = MonitorSign.timestamp();
-        String sign = MonitorSign.heartbeat(t, tmp[1]);
+        verifyConfiguration(tmp, null, null);
+    }
 
-        Request request = new Request.Builder()
-            .url(MonitorEndpoint.heartbeat(tmp[0], t, sign))
-            .method("GET", null)
-            .build();
-        
-        Call call = Utils.getOkHttpClient().newCall(request);
-        call.enqueue(new Callback() {
-            @Override
-            public void onFailure(Call call, IOException e) {
-                handler.post(() -> {
-                    Toast.makeText(MainActivity.this, "配置验证失败，请检查网络连接", Toast.LENGTH_SHORT).show();
-                    appendLog("扫码配置验证失败: " + e.getMessage());
-                });
-            }
-
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                try {
-                    MonitorResponse result = MonitorResponse.from(response);
-                    Log.d(TAG, "扫码配置心跳结果: " + result.summary());
-                    
-                    handler.post(() -> {
-                        if (!result.isSuccessful()) {
-                            Toast.makeText(
-                                    MainActivity.this,
-                                    "配置验证失败：" + result.summary(),
-                                    Toast.LENGTH_LONG
-                            ).show();
-                            appendLog("扫码配置验证失败: " + result.summary());
-                            return;
-                        }
-
-                        if (tmp[0].contains("localhost")) {
-                            Toast.makeText(MainActivity.this, 
-                                "配置信息错误，本机调试请访问 本机局域网IP:8080(如192.168.1.101:8080) 获取配置信息进行配置!", 
-                                Toast.LENGTH_LONG).show();
-                            return;
-                        }
-                        
-                        // 将扫描出的信息更新到输入框（触发自动保存）
-                        if (edtHost != null) edtHost.setText(tmp[0]);
-                        if (edtKey != null) edtKey.setText(tmp[1]);
-                        host = tmp[0];
-                        key = tmp[1];
-                        isOk = true;
-                        Toast.makeText(MainActivity.this, "配置成功！", Toast.LENGTH_SHORT).show();
-                        appendLog("扫码配置成功: " + tmp[0]);
-                    });
-                } catch (Exception e) {
-                    Log.e(TAG, "扫码配置心跳异常: " + e.getMessage(), e);
-                    handler.post(() -> {
-                        Toast.makeText(MainActivity.this, "配置处理异常", Toast.LENGTH_SHORT).show();
-                        appendLog("扫码配置处理异常: " + e.getMessage());
-                    });
-                } finally {
-                    response.close();
+    private void verifyConfiguration(String[] candidate, android.app.Dialog dialog, EditText dialogInput) {
+        if (candidate[0].contains("localhost")) {
+            Toast.makeText(this, "请使用本机局域网 IP 获取配置，不支持 localhost", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (validationCall != null) validationCall.cancel();
+        final int generation = ++configurationGeneration;
+        final String originalDraftHost = edtHost.getText() == null ? "" : edtHost.getText().toString();
+        final String originalDraftKey = edtKey.getText() == null ? "" : edtKey.getText().toString();
+        final String originalDialogInput = dialogInput == null || dialogInput.getText() == null
+                ? null : dialogInput.getText().toString();
+        final Button confirm = dialog == null ? null : dialog.findViewById(android.R.id.button1);
+        if (confirm != null) confirm.setEnabled(false);
+        validationInProgress = true;
+        refreshStatus();
+        try {
+            String timestamp = MonitorSign.timestamp();
+            Request request = new Request.Builder().url(MonitorEndpoint.heartbeat(candidate[0], timestamp,
+                    MonitorSign.heartbeat(timestamp, candidate[1]))).get().build();
+            validationCall = Utils.getOkHttpClient().newCall(request);
+            validationCall.enqueue(new Callback() {
+                @Override public void onFailure(Call call, IOException e) {
+                    handler.post(() -> finishValidation(generation, originalDraftHost, originalDraftKey,
+                            candidate, dialog, dialogInput, originalDialogInput, confirm, false, "网络连接失败"));
                 }
+
+                @Override public void onResponse(Call call, Response response) {
+                    boolean accepted = false;
+                    String summary;
+                    try {
+                        MonitorResponse result = MonitorResponse.from(response);
+                        accepted = result.isSuccessful();
+                        summary = result.summary();
+                    } catch (Exception e) {
+                        summary = "响应解析失败";
+                    } finally {
+                        response.close();
+                    }
+                    final boolean success = accepted;
+                    final String detail = summary;
+                    handler.post(() -> finishValidation(generation, originalDraftHost, originalDraftKey,
+                            candidate, dialog, dialogInput, originalDialogInput, confirm, success, detail));
+                }
+            });
+        } catch (RuntimeException e) {
+            finishValidation(generation, originalDraftHost, originalDraftKey, candidate,
+                    dialog, dialogInput, originalDialogInput, confirm, false, "服务器地址无效");
+        }
+    }
+
+    private void finishValidation(int generation, String draftHost, String draftKey,
+                                  String[] candidate, android.app.Dialog dialog, EditText dialogInput,
+                                  String originalDialogInput, Button confirm,
+                                  boolean accepted, String detail) {
+        if (generation != configurationGeneration) return;
+        validationCall = null;
+        validationInProgress = false;
+        if (confirm != null) confirm.setEnabled(true);
+        if (isDestroyed()
+                || (dialog != null && !dialog.isShowing())
+                || (dialogInput != null && !TextUtils.equals(originalDialogInput, dialogInput.getText()))
+                || !TextUtils.equals(draftHost, edtHost.getText())
+                || !TextUtils.equals(draftKey, edtKey.getText())) {
+            refreshStatus();
+            return;
+        }
+        if (accepted) {
+            if (commitConfiguration(candidate[0], candidate[1])) {
+                Toast.makeText(this, "配置验证成功", Toast.LENGTH_SHORT).show();
+                appendLog("配置验证成功");
+                if (dialog != null && dialog.isShowing()) dialog.dismiss();
             }
-        });
+        } else {
+            Toast.makeText(this, "配置验证失败：" + detail, Toast.LENGTH_LONG).show();
+            appendLog("配置验证失败：" + detail);
+        }
+        refreshStatus();
     }
 
     private void appendLog(final String message) {
@@ -417,16 +644,14 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
         handler.post(new Runnable() {
             @Override
             public void run() {
-                logTextView.append("\n" + message);
-                // 自动滚动到底部
-                logScrollView.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        logScrollView.fullScroll(View.FOCUS_DOWN);
-                    }
-                });
-                // 更新清除按钮状态
+                boolean followLatest = !logScrollView.canScrollVertically(1);
+                logTextView.append(logTextView.length() == 0 ? message : "\n" + message);
+                if (logTextView.length() > MAX_VISIBLE_LOG_CHARS) {
+                    CharSequence log = logTextView.getText();
+                    logTextView.setText(log.subSequence(log.length() - MAX_VISIBLE_LOG_CHARS, log.length()));
+                }
                 updateClearButtonState();
+                if (followLatest) logScrollView.post(() -> logScrollView.scrollTo(0, logScrollView.getChildAt(0).getBottom()));
             }
         });
     }
@@ -515,7 +740,7 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
     //扫码配置
     public void startQrCode(View v) {
         // 添加触觉反馈
-        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        if (v != null) v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         
         // 检查相机权限
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -561,6 +786,18 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         showConfigurationInputDialog();
     }
+
+    /** Explicitly validate the two editable fields before replacing the active configuration. */
+    public void saveConfiguration(View view) {
+        if (view != null) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        String candidateHost = edtHost.getText() == null ? "" : edtHost.getText().toString().trim();
+        String candidateKey = edtKey.getText() == null ? "" : edtKey.getText().toString().trim();
+        if (MonitorEndpoint.normalizeHost(candidateHost).isEmpty() || candidateKey.isEmpty()) {
+            Toast.makeText(this, "请输入完整的服务器地址和通讯密钥", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        verifyConfiguration(new String[]{candidateHost, candidateKey}, null, null);
+    }
     
     /**
      * 显示配置输入对话框 - 使用Material 3设计
@@ -599,61 +836,47 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
                .setView(inputLayout)
                .setNegativeButton("取消", null);
         
-        builder.setPositiveButton("确认", new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface dialog, int which) {
-                String scanResult = inputServer.getText().toString().trim();
-                
-                // 输入验证
-                if (scanResult.isEmpty()) {
-                    inputLayout.setError("配置数据不能为空");
-                    return;
-                }
-                
-                String[] tmp = MonitorEndpoint.parseConfiguration(scanResult);
-                if (tmp == null) {
-                    Toast.makeText(MainActivity.this, "数据错误，请您输入网站上显示的配置数据!", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-
-                String t = MonitorSign.timestamp();
-                String sign = MonitorSign.heartbeat(t, tmp[1]);
-
-                Request request = new Request.Builder().url(MonitorEndpoint.heartbeat(tmp[0], t, sign)).method("GET", null).build();
-                Call call = Utils.getOkHttpClient().newCall(request);
-                call.enqueue(new Callback() {
-                    @Override
-                    public void onFailure(Call call, IOException e) {
-
-                    }
-
-                    @Override
-                    public void onResponse(Call call, Response response) throws IOException {
-                        try {
-                            String responseBody = response.body().string();
-                            Log.d(TAG, "配置测试心跳返回: " + responseBody);
-                            Log.d(TAG, "配置测试HTTP状态码: " + response.code());
-                        } catch (Exception e) {
-                            Log.e(TAG, "配置测试心跳异常: " + e.getMessage(), e);
-                            e.printStackTrace();
-                        }
-                        isOk = true;
-                    }
-                });
-                if (tmp[0].indexOf("localhost") >= 0) {
-                    Toast.makeText(MainActivity.this, "配置信息错误，本机调试请访问 本机局域网IP:8080(如192.168.1.101:8080) 获取配置信息进行配置!", Toast.LENGTH_LONG).show();
-
-                    return;
-                }
-                // 将扫描出的信息更新到输入框（自动触发实时保存）
-                if (edtHost != null) edtHost.setText(tmp[0]);
-                if (edtKey != null) edtKey.setText(tmp[1]);
-                host = tmp[0];
-                key = tmp[1];
-                isOk = true;
-
-            }
-        });
-        builder.show();
+         builder.setPositiveButton("确认", null);
+         androidx.appcompat.app.AlertDialog dialog = builder.create();
+         dialog.setOnShowListener(ignored -> dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(button -> {
+             String scanResult = inputServer.getText() == null ? "" : inputServer.getText().toString().trim();
+             if (scanResult.isEmpty()) {
+                 inputLayout.setError("配置数据不能为空");
+                 return;
+             }
+             String[] candidate = MonitorEndpoint.parseConfiguration(scanResult);
+             if (candidate == null) {
+                 inputLayout.setError("请输入网站显示的服务器地址/通讯密钥");
+                 return;
+             }
+             inputLayout.setError(null);
+             verifyConfiguration(candidate, dialog, inputServer);
+         }));
+         dialog.setOnDismissListener(ignored -> {
+             if (validationCall != null) {
+                 configurationGeneration++;
+                 validationCall.cancel();
+                 validationCall = null;
+                 validationInProgress = false;
+                 refreshStatus();
+             }
+         });
+         inputServer.addTextChangedListener(new TextWatcher() {
+             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+             @Override public void afterTextChanged(Editable s) {
+                 if (validationCall != null) {
+                     configurationGeneration++;
+                     validationCall.cancel();
+                     validationCall = null;
+                     validationInProgress = false;
+                     Button confirm = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+                     if (confirm != null) confirm.setEnabled(true);
+                     refreshStatus();
+                 }
+             }
+         });
+         dialog.show();
 
     }
 
@@ -760,8 +983,9 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
         if (btnClearLogsInline != null && logTextView != null) {
             // 检查日志内容是否为空
             boolean hasContent = logTextView.getText().toString().trim().length() > 0;
-            // 根据日志内容调整按钮的透明度，但保持可点击
-            btnClearLogsInline.setAlpha(hasContent ? 1.0f : 0.6f);
+            btnClearLogsInline.setEnabled(hasContent);
+            logEmpty.setVisibility(hasContent ? View.GONE : View.VISIBLE);
+            logTextView.setVisibility(hasContent ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -834,6 +1058,17 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
     public void checkPush(View v) {
         // 添加触觉反馈
         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        if (!isNotificationListenersEnabled()) {
+            gotoNotificationAccessSetting();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            showPermissionExplanationDialog("通知权限", "检测监听需要发送一条本机测试通知。",
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS}, Constant.REQ_PERM_POST_NOTIFICATIONS);
+            return;
+        }
         
         // 添加日志记录
         appendLog("发送测试通知，检测监听权限...");
@@ -868,51 +1103,6 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
         }
 
         mNotificationManager.notify(id++, mNotification);
-    }
-
-    /**
-     * 检查并请求必要的权限
-     */
-    private void checkAndRequestPermissions() {
-        // 检查通知权限 (Android 13+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) 
-                != PackageManager.PERMISSION_GRANTED) {
-                showPermissionExplanationDialog(
-                    "通知权限",
-                    "应用需要通知权限来显示重要信息和状态更新。",
-                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
-                    Constant.REQ_PERM_POST_NOTIFICATIONS
-                );
-                return;
-            }
-        }
-
-        // 检查文件访问权限
-        checkStoragePermissions();
-    }
-
-    /**
-     * 检查存储权限
-     */
-    private void checkStoragePermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Android 11+ 检查所有文件访问权限
-            if (!Environment.isExternalStorageManager()) {
-                showManageStoragePermissionDialog();
-            }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            // Android 6-10 检查传统存储权限
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) 
-                != PackageManager.PERMISSION_GRANTED) {
-                showPermissionExplanationDialog(
-                    "存储权限",
-                    "应用需要存储权限来保存和读取配置文件。",
-                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE},
-                    Constant.REQ_PERM_EXTERNAL_STORAGE
-                );
-            }
-        }
     }
 
     /**
@@ -1060,48 +1250,10 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
             return;
         }
         
-        //扫描结果回调
-        if (requestCode == Constant.REQ_QR_CODE && resultCode == RESULT_OK) {
-            Bundle bundle = data.getExtras();
-            String scanResult = bundle.getString(Constant.INTENT_EXTRA_KEY_QR_SCAN);
-
-            String[] tmp = MonitorEndpoint.parseConfiguration(scanResult);
-            if (tmp == null) {
-                Toast.makeText(MainActivity.this, "二维码错误，请您扫描网站上显示的二维码!", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-            String t = MonitorSign.timestamp();
-            String sign = MonitorSign.heartbeat(t, tmp[1]);
-
-            Request request = new Request.Builder().url(MonitorEndpoint.heartbeat(tmp[0], t, sign)).method("GET", null).build();
-            Call call = Utils.getOkHttpClient().newCall(request);
-            call.enqueue(new Callback() {
-                @Override
-                public void onFailure(Call call, IOException e) {
-
-                }
-
-                @Override
-                public void onResponse(Call call, Response response) throws IOException {
-                    try {
-                        String responseBody = response.body().string();
-                        Log.d(TAG, "扫码配置心跳返回: " + responseBody);
-                        Log.d(TAG, "扫码配置HTTP状态码: " + response.code());
-                    } catch (Exception e) {
-                        Log.e(TAG, "扫码配置心跳异常: " + e.getMessage(), e);
-                        e.printStackTrace();
-                    }
-                    isOk = true;
-                }
-            });
-
-            // 将扫描出的信息更新到输入框（自动触发实时保存）
-            if (edtHost != null) edtHost.setText(tmp[0]);
-            if (edtKey != null) edtKey.setText(tmp[1]);
-            host = tmp[0];
-            key = tmp[1];
-            isOk = true;
+        // 兼容旧扫码入口，使用相同的服务端验证流程。
+        if (requestCode == Constant.REQ_QR_CODE && resultCode == RESULT_OK && data != null
+                && data.getExtras() != null) {
+            handleQrCodeResult(data.getExtras().getString(Constant.INTENT_EXTRA_KEY_QR_SCAN));
         }
     }
 
@@ -1134,13 +1286,9 @@ public class MainActivity extends AppCompatActivity implements ThemeChangeListen
             case Constant.REQ_PERM_POST_NOTIFICATIONS:
                 // 通知权限申请 (Android 13+)
                 if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    Toast.makeText(this, "通知权限已授予", Toast.LENGTH_SHORT).show();
-                    // 继续检查其他权限
-                    checkStoragePermissions();
+                    checkPush(findViewById(R.id.btn_checkpush));
                 } else {
                     Toast.makeText(this, "通知权限被拒绝，可能无法正常显示通知", Toast.LENGTH_LONG).show();
-                    // 即使通知权限被拒绝，也继续检查存储权限
-                    checkStoragePermissions();
                 }
                 break;
         }

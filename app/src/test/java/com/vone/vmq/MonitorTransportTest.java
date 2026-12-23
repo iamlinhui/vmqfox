@@ -102,6 +102,9 @@ public class MonitorTransportTest {
             Thread.sleep(10);
         }
         assertNull("HTTP acceptance removes outbox item", new PendingPushes(context).first());
+        assertEquals("WS", transport.activeProtocol(server.getHostName() + ":" + server.getPort(), "testkey123456"));
+        assertTrue(transport.lastHeartbeatAckMillis() > 0L);
+        assertEquals("", transport.activeProtocol("https://different.example", "testkey123456"));
         StringBuilder logs = new StringBuilder();
         for (ShadowLog.LogItem entry : ShadowLog.getLogs()) {
             if ("MonitorTransport".equals(entry.tag)) logs.append(entry.msg).append('\n');

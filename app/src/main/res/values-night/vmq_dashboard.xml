@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vmq_desk_canvas">#0E1622</color>
+    <color name="vmq_desk_panel">#162231</color>
+    <color name="vmq_desk_console">#111C2A</color>
+    <color name="vmq_desk_border">#2F4358</color>
+    <color name="vmq_desk_ink">#EAF2FB</color>
+    <color name="vmq_desk_muted">#ABBDD0</color>
+    <color name="vmq_desk_accent_ink">#8CF1D7</color>
+    <color name="vmq_desk_accent_soft">#1F3A40</color>
+    <color name="vmq_desk_primary">#8CF1D7</color>
+    <color name="vmq_desk_on_primary">#12352E</color>
+    <color name="vmq_desk_hero_start">#132B45</color>
+    <color name="vmq_desk_hero_end">#20516C</color>
+</resources>

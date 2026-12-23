@@ -34,11 +34,14 @@ public class MainActivityDarkModeTest {
 
     @Test
     public void mainActivityLaunchesInDarkMode() {
-        ThemeUtils.setThemeMode(RuntimeEnvironment.getApplication(), ThemeUtils.THEME_MODE_DARK);
+        // The night qualifier already provides dark resources. Don't enqueue a global
+        // AppCompat recreation while Robolectric is attaching the API 28 test window.
+        ThemeUtils.setThemeMode(RuntimeEnvironment.getApplication(), ThemeUtils.THEME_MODE_SYSTEM);
 
         MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
 
         assertNotNull(activity.findViewById(R.id.edt_host));
+        assertNotNull(activity.findViewById(R.id.status_heartbeat));
         assertEquals(Configuration.UI_MODE_NIGHT_YES,
                 activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK);
         assertEquals(ContextCompat.getColor(activity, R.color.md_theme_dark_background),

@@ -60,6 +60,9 @@ final class MonitorTransport {
     private Runnable heartTimeout;
     private String connectedHost;
     private String connectedKey;
+    private boolean socketUsesTls;
+    private long lastHeartbeatAckMillis;
+    private long lastHeartbeatAckElapsed = -1L;
 
     private MonitorTransport(Context context) {
         this.context = context;
@@ -82,6 +85,21 @@ final class MonitorTransport {
 
     boolean isConnected() {
         return connected;
+    }
+
+    // Dashboard reads this on the same main looper as the WebSocket callbacks.
+    String activeProtocol(String host, String key) {
+        if (!connected || !host.equals(connectedHost) || !key.equals(connectedKey)) return "";
+        return socketUsesTls ? "WSS" : "WS";
+    }
+
+    long lastHeartbeatAckMillis() {
+        return connected ? lastHeartbeatAckMillis : 0L;
+    }
+
+    boolean hasRecentHeartbeatAck(long maxAgeMillis) {
+        return connected && lastHeartbeatAckElapsed >= 0L
+                && SystemClock.elapsedRealtime() - lastHeartbeatAckElapsed <= maxAgeMillis;
     }
 
     void enqueue(String type, String price, String notificationFingerprint) {
@@ -112,6 +130,9 @@ final class MonitorTransport {
                     handler.post(() -> {
                         if (!started || socket != webSocket) return;
                         connecting = false;
+                        socketUsesTls = response.handshake() != null;
+                        lastHeartbeatAckMillis = 0L;
+                        lastHeartbeatAckElapsed = -1L;
                         connected = true;
                         reconnectAttempts = 0;
                         logInfo(MonitorDiagnostics.OPEN, LOG_INTERVAL_MS, "WS 已连接");
@@ -282,6 +303,8 @@ final class MonitorTransport {
                         disconnected(old, "心跳 ACK 未接受");
                     }
                 } else {
+                    lastHeartbeatAckMillis = System.currentTimeMillis();
+                    lastHeartbeatAckElapsed = SystemClock.elapsedRealtime();
                     logInfo(MonitorDiagnostics.HEART_ACK, HEART_LOG_INTERVAL_MS, "WS 业务心跳 ACK 正常");
                 }
                 return;

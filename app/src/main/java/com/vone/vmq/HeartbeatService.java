@@ -41,11 +41,18 @@ public class HeartbeatService extends Service {
     private static final String CHANNEL_ID = "heartbeat_service";
     private static final int NOTIFICATION_ID = 1001;
     private static final long HEARTBEAT_INTERVAL_MILLIS = 30_000L;
+    private static final long OVERLAY_REFRESH_MILLIS = 3_000L;
+    private static final long HEARTBEAT_HEALTH_WINDOW_MILLIS = 75_000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
     private Call currentCall;
     private volatile boolean running;
+    private MonitorOverlay overlay;
+    private long httpHeartbeatConfirmedAt = -1L;
+    private String httpHeartbeatHost;
+    private String httpHeartbeatKey;
+    private final Runnable refreshOverlayTask = this::refreshOverlay;
 
     private final Runnable heartbeatRunnable = new Runnable() {
         @Override
@@ -84,6 +91,7 @@ public class HeartbeatService extends Service {
             startForeground(NOTIFICATION_ID, notification);
         }
         acquireWakeLock();
+        overlay = new MonitorOverlay(this);
     }
 
     @Override
@@ -95,7 +103,33 @@ public class HeartbeatService extends Service {
         scheduleHeartbeat(0L);
         // START_STICKY 重建后恢复 WS 长连接与尚未 ACK 的本地队列。
         MonitorTransport.get(this).start();
+        refreshOverlay();
         return START_STICKY;
+    }
+
+    private void refreshOverlay() {
+        handler.removeCallbacks(refreshOverlayTask);
+        if (!running || overlay == null) return;
+        if (!MonitorOverlay.isEnabled(this)) {
+            overlay.update(MonitorOverlay.State.INACTIVE);
+            return;
+        }
+        SharedPreferences settings = getSharedPreferences("vone", MODE_PRIVATE);
+        String host = settings.getString("host", "");
+        String key = settings.getString("key", "");
+        MonitorTransport transport = MonitorTransport.get(this);
+        boolean connected = !transport.activeProtocol(host, key).isEmpty();
+        boolean wsConfirmed = connected && transport.hasRecentHeartbeatAck(HEARTBEAT_HEALTH_WINDOW_MILLIS);
+        boolean httpConfirmed = !connected && host.equals(httpHeartbeatHost) && key.equals(httpHeartbeatKey)
+                && httpHeartbeatConfirmedAt >= 0L
+                && android.os.SystemClock.elapsedRealtime() - httpHeartbeatConfirmedAt <= HEARTBEAT_HEALTH_WINDOW_MILLIS;
+        overlay.update(overlayState(NeNotificationService2.isRunning, wsConfirmed || httpConfirmed));
+        handler.postDelayed(refreshOverlayTask, OVERLAY_REFRESH_MILLIS);
+    }
+
+    static MonitorOverlay.State overlayState(boolean listenerRunning, boolean heartbeatConfirmed) {
+        if (!listenerRunning) return MonitorOverlay.State.INACTIVE;
+        return heartbeatConfirmed ? MonitorOverlay.State.ACTIVE : MonitorOverlay.State.WAITING;
     }
 
     private boolean hasConfiguration() {
@@ -138,14 +172,16 @@ public class HeartbeatService extends Service {
             @Override
             public void onFailure(Call call, IOException e) {
                 Log.w(TAG, "心跳请求失败，30秒后重试: " + e.getMessage());
-                finishHeartbeat();
+                finishHeartbeat(call, host, key, false);
             }
 
             @Override
             public void onResponse(Call call, Response response) {
+                boolean accepted = false;
                 try {
                     MonitorResponse result = MonitorResponse.from(response);
-                    if (result.isSuccessful()) {
+                    accepted = result.isSuccessful();
+                    if (accepted) {
                         Log.d(TAG, "心跳成功: " + result.summary());
                     } else {
                         Log.w(TAG, "心跳未被服务端接受，30秒后重试: " + result.summary());
@@ -154,18 +190,23 @@ public class HeartbeatService extends Service {
                     Log.w(TAG, "心跳响应解析失败，30秒后重试: " + e.getMessage());
                 } finally {
                     response.close();
-                    finishHeartbeat();
+                    finishHeartbeat(call, host, key, accepted);
                 }
             }
         });
     }
 
-    private void finishHeartbeat() {
+    private void finishHeartbeat(Call call, String host, String key, boolean accepted) {
         handler.post(new Runnable() {
             @Override
             public void run() {
+                if (!running || currentCall != call) return;
                 currentCall = null;
+                httpHeartbeatHost = host;
+                httpHeartbeatKey = key;
+                httpHeartbeatConfirmedAt = accepted ? android.os.SystemClock.elapsedRealtime() : -1L;
                 scheduleHeartbeat(HEARTBEAT_INTERVAL_MILLIS);
+                if (MonitorOverlay.isEnabled(HeartbeatService.this)) refreshOverlay();
             }
         });
     }
@@ -228,6 +269,7 @@ public class HeartbeatService extends Service {
     public void onDestroy() {
         running = false;
         handler.removeCallbacksAndMessages(null);
+        if (overlay != null) overlay.close();
         if (currentCall != null) {
             currentCall.cancel();
             currentCall = null;

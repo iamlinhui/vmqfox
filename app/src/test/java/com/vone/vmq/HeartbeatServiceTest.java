@@ -18,13 +18,17 @@ import org.robolectric.shadows.ShadowPowerManager;
 
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
+import java.lang.reflect.Field;
 
+import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
 import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
@@ -37,8 +41,12 @@ public class HeartbeatServiceTest {
     public void setUp() throws Exception {
         server = new MockWebServer();
         server.start();
-        server.enqueue(success());
-        server.enqueue(success());
+        server.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest request) {
+                return request.getPath().startsWith("/api/monitor/heart")
+                        ? success() : new MockResponse().setResponseCode(404);
+            }
+        });
 
         RuntimeEnvironment.getApplication()
                 .getSharedPreferences("vone", Context.MODE_PRIVATE)
@@ -59,7 +67,6 @@ public class HeartbeatServiceTest {
     @Test
     public void heartbeatRepeatsAfterThirtySecondsAndReleasesWakeLock() throws Exception {
         // HTTP-only fixture: WS upgrade is rejected, heartbeat falls back to HTTP.
-        server.enqueue(new MockResponse().setResponseCode(404));
         controller = Robolectric.buildService(HeartbeatService.class).create().startCommand(0, 0);
         ShadowLooper mainLooper = shadowOf(Looper.getMainLooper());
         mainLooper.idle();
@@ -69,7 +76,7 @@ public class HeartbeatServiceTest {
         assertTrue(wakeLock.isHeld());
         assertNotNull("服务启动后应立即发送心跳", takeHeartbeat());
 
-        awaitNextHeartbeatScheduled(mainLooper);
+        awaitNextHeartbeatScheduled(mainLooper, controller.get());
         mainLooper.idleFor(29, TimeUnit.SECONDS);
         okhttp3.mockwebserver.RecordedRequest extra = server.takeRequest(100, TimeUnit.MILLISECONDS);
         assertTrue("29秒时不应提前发送下一次 HTTP 心跳", extra == null
@@ -83,6 +90,13 @@ public class HeartbeatServiceTest {
         assertFalse(wakeLock.isHeld());
     }
 
+    @Test public void overlayNeedsListenerAndConfirmedHeartbeatToLookHealthy() {
+        assertFalse(MonitorOverlay.isEnabled(RuntimeEnvironment.getApplication()));
+        assertEquals(MonitorOverlay.State.INACTIVE, HeartbeatService.overlayState(false, true));
+        assertEquals(MonitorOverlay.State.WAITING, HeartbeatService.overlayState(true, false));
+        assertEquals(MonitorOverlay.State.ACTIVE, HeartbeatService.overlayState(true, true));
+    }
+
     private okhttp3.mockwebserver.RecordedRequest takeHeartbeat() throws Exception {
         long end = System.currentTimeMillis() + 5000;
         while (System.currentTimeMillis() < end) {
@@ -92,13 +106,15 @@ public class HeartbeatServiceTest {
         return null;
     }
 
-    private static void awaitNextHeartbeatScheduled(ShadowLooper mainLooper) {
+    private static void awaitNextHeartbeatScheduled(ShadowLooper mainLooper, HeartbeatService service) throws Exception {
+        Field call = HeartbeatService.class.getDeclaredField("currentCall");
+        call.setAccessible(true);
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (mainLooper.getNextScheduledTaskTime().isZero() && System.nanoTime() < deadline) {
+        while (call.get(service) != null && System.nanoTime() < deadline) {
             mainLooper.idle();
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
         }
-        assertFalse("首轮请求完成后应安排下一轮心跳", mainLooper.getNextScheduledTaskTime().isZero());
+        assertTrue("首轮 HTTP 心跳回调应完成", call.get(service) == null);
     }
 
     private static MockResponse success() {
